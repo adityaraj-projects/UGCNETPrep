@@ -18,7 +18,7 @@ export function MobileBottomNav({ items, primaryPaths, onOpenMore }: MobileBotto
   return (
     <nav
       aria-label="Mobile quick navigation"
-      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-xs lg:hidden dark:border-slate-800 dark:bg-[#0D1320]/95"
+      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-slate-200 bg-white/95 px-1 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] backdrop-blur-xs lg:hidden dark:border-slate-800 dark:bg-[#0D1320]/95"
     >
       {primaryItems.map((item) => (
         <NavLink

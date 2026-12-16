@@ -5,6 +5,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { AppSidebar } from '../components/navigation/AppSidebar';
 import { MobileBottomNav } from '../components/navigation/MobileBottomNav';
 import { TopBar } from '../components/navigation/TopBar';
+import { PwaStatusBar } from '../components/common/PwaStatusBar';
 import type { NavItemConfig } from '../config/navigation';
 import type { ActiveWorkspace } from '../types/domain';
 
@@ -73,8 +74,9 @@ export function WorkspaceShell({
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
-          className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-10"
+          className="mx-auto w-full max-w-7xl flex-1 space-y-4 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 sm:px-6 lg:px-8 lg:pb-10 lg:pt-6"
         >
+          <PwaStatusBar />
           <Outlet />
         </motion.main>
       </div>

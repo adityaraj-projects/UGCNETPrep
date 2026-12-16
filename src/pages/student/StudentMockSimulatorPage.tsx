@@ -5,6 +5,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
+  LayoutGrid,
   Lock,
   Send,
   ShieldCheck,
@@ -111,6 +112,7 @@ export function StudentMockSimulatorPage() {
   const [lastSavedLabel, setLastSavedLabel] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitSummaryOpen, setSubmitSummaryOpen] = useState(false);
+  const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
 
   const autosaveTimersRef = useRef<Map<string, number>>(new Map());
@@ -767,8 +769,8 @@ export function StudentMockSimulatorPage() {
 
       {/* Section Switcher Bar */}
       {sections.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2.5 dark:border-slate-800 dark:bg-slate-900">
-          <span className="px-2 text-xs font-semibold text-slate-500">Sections:</span>
+        <div className="flex flex-nowrap items-center gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2.5 sm:flex-wrap dark:border-slate-800 dark:bg-slate-900">
+          <span className="shrink-0 px-2 text-xs font-semibold text-slate-500">Sections:</span>
           {sections.map((sec) => {
             const firstIdx = questions.findIndex((q) => q.section_id === sec.id);
             const isActive = sec.id === activeSectionId;
@@ -779,6 +781,7 @@ export function StudentMockSimulatorPage() {
                 key={sec.id}
                 type="button"
                 size="sm"
+                className="shrink-0"
                 disabled={disabled || firstIdx === -1}
                 variant={isActive ? 'default' : 'outline'}
                 onClick={() => firstIdx !== -1 && navigateToQuestion(firstIdx)}
@@ -993,7 +996,7 @@ export function StudentMockSimulatorPage() {
             );
           })()}
 
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Button
               type="button"
               variant="outline"
@@ -1006,9 +1009,21 @@ export function StudentMockSimulatorPage() {
               <ArrowLeft className="mr-1.5 h-4 w-4" />
               Previous
             </Button>
-            <span className="text-xs font-medium text-slate-500">
-              Question {currentIndex + 1} of {questions.length}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-slate-500">
+                Q{currentIndex + 1}/{questions.length}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="lg:hidden"
+                onClick={() => setMobilePaletteOpen(true)}
+              >
+                <LayoutGrid className="mr-1.5 h-3.5 w-3.5" />
+                Palette
+              </Button>
+            </div>
             <Button
               type="button"
               variant="outline"
@@ -1021,13 +1036,36 @@ export function StudentMockSimulatorPage() {
           </div>
         </div>
 
-        <NtaQuestionPalette
-          items={allPaletteItems}
-          activeIndex={currentIndex}
-          isSubmitted={isSubmitted}
-          onSelectQuestion={navigateToQuestion}
-        />
+        <div className="hidden lg:block">
+          <NtaQuestionPalette
+            items={allPaletteItems}
+            activeIndex={currentIndex}
+            isSubmitted={isSubmitted}
+            onSelectQuestion={navigateToQuestion}
+          />
+        </div>
       </div>
+
+      {/* MOBILE QUESTION PALETTE DIALOG */}
+      <Dialog open={mobilePaletteOpen} onOpenChange={setMobilePaletteOpen}>
+        <DialogContent className="max-h-[85vh] max-w-md overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Question Palette</DialogTitle>
+            <DialogDescription>
+              Tap any question number to jump cleanly across your paper.
+            </DialogDescription>
+          </DialogHeader>
+          <NtaQuestionPalette
+            items={allPaletteItems}
+            activeIndex={currentIndex}
+            isSubmitted={isSubmitted}
+            onSelectQuestion={(idx) => {
+              navigateToQuestion(idx);
+              setMobilePaletteOpen(false);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
 
       {/* PRE-SUBMISSION SUMMARY DIALOG */}
       <Dialog open={submitSummaryOpen} onOpenChange={setSubmitSummaryOpen}>

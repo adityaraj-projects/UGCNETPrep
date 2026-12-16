@@ -52,10 +52,15 @@ export function TopBar({ workspace, onOpenMobileDrawer }: TopBarProps) {
             variant="outline"
             size="sm"
             onClick={handleSwitchWorkspace}
-            className="hidden sm:inline-flex"
+            className="h-8 px-2.5 text-xs sm:h-9 sm:px-3"
           >
-            <ArrowLeftRight className="h-3.5 w-3.5" />
-            {workspace === 'admin' ? 'Switch to Student Prep' : 'Switch to Admin'}
+            <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden sm:inline">
+              {workspace === 'admin' ? 'Switch to Student Prep' : 'Switch to Admin'}
+            </span>
+            <span className="sm:hidden">
+              {workspace === 'admin' ? 'Student' : 'Admin'}
+            </span>
           </Button>
         )}
 
