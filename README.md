@@ -1,10 +1,10 @@
-# NETPrep (UGCPrep) — Complete UGC NET & JRF 2027 Preparation Ecosystem
+# NETPrep (UGCNETPrep) — Complete UGC NET & JRF 2027 Preparation Ecosystem
 
 NETPrep is a full-stack, security-hardened UGC NET & Junior Research Fellowship (JRF) preparation and learning management ecosystem built to organize the complete preparation lifecycle:
 
 > **LEARN → UNDERSTAND → PRACTICE → TEST → ANALYZE → REVISE → IMPROVE**
 
-Repository: [github.com/Hacked-Kali/UGCPrep](https://github.com/Hacked-Kali/UGCPrep)
+Repository: [github.com/adityaraj-projects/UGCNETPrep](https://github.com/adityaraj-projects/UGCNETPrep)
 
 ---
 
