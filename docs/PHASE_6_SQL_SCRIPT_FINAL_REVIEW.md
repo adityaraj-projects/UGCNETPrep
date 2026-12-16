@@ -8,8 +8,8 @@
 ## 1. Exception-Swallowing Audit Across All Verification Docs
 
 Scanned all `docs/*.md` and `supabase/tests/*.sql` (`Select-String -Pattern "WHEN raise_exception|WHEN OTHERS|EXCEPTION WHEN"`):
-- **ZERO** executable `EXCEPTION WHEN raise_exception THEN NULL` handlers remain anywhere in `PHASE_6_MULTI_USER_SECURITY_REPORT.md` or `supabase/tests/rls_verification.sql`. (The only occurrence of that string in `docs/` is the historical "before" citation in Section 1 of `PHASE_6_SQL_VERIFICATION_CORRECTIONS.md`.)
-- **All 9 negative checks** (`3b` `questions.explanation`, `3c` `question_options.is_correct`, `3d` `UPDATE test_attempts`, `3e` `INSERT test_attempts`, `3f` `UPDATE/INSERT test_answers`, `3g` `INSERT user_roles`, `3h` `clone_mock_test`, `4b` cross-student `save_mock_answer` & `submit_mock_attempt`, and `5` immutability trigger) wrap **only** the single tested statement in an inner `BEGIN ... EXCEPTION ... END;` block and assert `IF NOT v_denied` / `IF NOT v_locked` strictly **outside** the exception handler.
+- **ZERO** executable `EXCEPTION WHEN raise_exception THEN NULL` handlers exist anywhere in `PHASE_6_MULTI_USER_SECURITY_REPORT.md`, `PHASE_6_SQL_VERIFICATION_CORRECTIONS.md`, or `supabase/tests/rls_verification.sql` (the historical bug pattern in `PHASE_6_SQL_VERIFICATION_CORRECTIONS.md` Section 1 is commented non-executable `text` referencing superseded commit `048d080`).
+- **All 11 negative assertion checks across 9 logical categories** (`3b` `questions.explanation`, `3c` `question_options.is_correct`, `3d` `UPDATE test_attempts`, `3e` `INSERT test_attempts`, `3f` `UPDATE test_answers` & `INSERT test_answers`, `3g` `INSERT user_roles`, `3h` `clone_mock_test`, `4b` cross-student `save_mock_answer` & `submit_mock_attempt`, and `5` immutability trigger `UPDATE mock_tests`) wrap **only** the single tested statement in an inner `BEGIN ... EXCEPTION ... END;` block and assert `IF NOT v_denied` / `IF NOT v_locked` strictly **outside** the exception handler.
 - Unrelated errors re-raise explicitly via `'UNEXPECTED SQL ERROR ...'` / `'UNEXPECTED RPC ERROR ...'`.
 
 ---

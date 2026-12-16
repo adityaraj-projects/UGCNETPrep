@@ -8,17 +8,16 @@
 
 ## 1. Critical False-Positive Bug Fixed (`clone_mock_test` & Exception Swallowing)
 
-### Original Defective Pattern (`PHASE_6_MULTI_USER_SECURITY_REPORT.md` lines 87–92)
-```sql
-DO $$
-BEGIN
-  PERFORM public.clone_mock_test(gen_random_uuid(), 'Hack');
-  RAISE EXCEPTION 'SECURITY FAILURE: Student executed clone_mock_test';
-EXCEPTION WHEN raise_exception THEN NULL;
-END $$;
+### Historical Defective Pattern (Present in `048d080` Lines 87–92; Replaced in `dbb7d0a` & `1aee2a3`)
+*(Non-executable historical bug example — do NOT run; kept only to document why the original script failed audit):*
+```text
+-- HISTORICAL BUGGY SNIPPET (REMOVED FROM PHASE_6_MULTI_USER_SECURITY_REPORT.md):
+-- PERFORM public.clone_mock_test(gen_random_uuid(), 'Hack');
+-- RAISE EXCEPTION 'SECURITY FAILURE: Student executed clone_mock_test';
+-- EXCEPTION WHEN raise_exception THEN NULL;
 ```
 - **Why It Produced a False Positive:** `RAISE EXCEPTION 'SECURITY FAILURE: ...'` raises PostgreSQL SQLSTATE `P0001` (`raise_exception`), which was immediately caught and ignored by `EXCEPTION WHEN raise_exception THEN NULL;` inside the very same `BEGIN ... EXCEPTION` block. Even if a student successfully executed `clone_mock_test`, the test passed silently. Similarly, any unrelated runtime error (e.g., `'Source mock test not found'`) also raised `P0001` and passed silently!
-- **Sibling `DO $$` Blocks Audited:** Every negative test (`questions.explanation`, `question_options.is_correct`, `UPDATE test_attempts`, `UPDATE test_answers`, `INSERT test_attempts`, `save_mock_answer` / `submit_mock_attempt` cross-student, `user_roles` escalation) was refactored so the assertion (`IF NOT v_denied THEN RAISE EXCEPTION 'SECURITY FAILURE: ...'; END IF;`) executes strictly **outside** the inner `BEGIN ... EXCEPTION ... END;` block.
+- **Sibling `DO $$` Blocks Audited & Verified Fixed:** All 11 negative tests (`3b` `questions.explanation`, `3c` `question_options.is_correct`, `3d` `UPDATE test_attempts`, `3e` `INSERT test_attempts`, `3f` `UPDATE test_answers` & `INSERT test_answers`, `3g` `INSERT user_roles`, `3h` `clone_mock_test`, `4b` cross-student `save_mock_answer` & `submit_mock_attempt`, and `5` immutability trigger) wrap **only** the statement under test in an inner `BEGIN ... EXCEPTION ... END;` block and execute `IF NOT v_denied THEN RAISE EXCEPTION 'SECURITY FAILURE: ...'; END IF;` (or `IF NOT v_locked`) strictly **outside** the exception handler — matching [PHASE_6_MULTI_USER_SECURITY_REPORT.md](file:///c:/Users/LALIT/Desktop/NETPrep/docs/PHASE_6_MULTI_USER_SECURITY_REPORT.md) Section 4 identically.
 
 ### Corrected Pattern Used Across All Negative Security Assertions
 1. **Expected Permission Denial:** Caught specifically via `WHEN insufficient_privilege` (SQLSTATE `42501`) or exact expected error message match (`GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT`), setting `v_denied := TRUE`.
