@@ -464,7 +464,7 @@ export function AdminMockBuilderPage() {
         title="Mock Examination Builder & Scheduling"
         description="Configure full-length Paper I + II mocks, sectional/topic tests, official exam pattern rules, availability windows, and answer-release policies."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={!isLiveSupabase} onClick={() => openModal()}>
               <Plus className="mr-1.5 h-4 w-4" />
               Create Mock Test
@@ -491,7 +491,7 @@ export function AdminMockBuilderPage() {
 
       {/* Search & Filter Bar */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-64">
+        <div className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <Input
             value={searchTerm}

@@ -18,7 +18,7 @@ interface PipelinePoint {
 
 export function ContentPipelineChart({ data }: { data: PipelinePoint[] }) {
   return (
-    <div className="h-64 w-full">
+    <div className="h-64 w-full min-w-0 overflow-hidden">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" strokeOpacity={0.35} />

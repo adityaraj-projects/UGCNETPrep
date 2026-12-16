@@ -22,21 +22,24 @@ export function TopBar({ workspace, onOpenMobileDrawer }: TopBarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-xs sm:px-6 dark:border-slate-800 dark:bg-[#0D1320]/95">
-      <div className="flex items-center gap-3">
+    <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-xs sm:px-6 dark:border-slate-800 dark:bg-[#0D1320]/95">
+      <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
         <Button
           variant="outline"
           size="icon"
-          className="lg:hidden"
+          className="shrink-0 lg:hidden"
           onClick={onOpenMobileDrawer}
           aria-label="Open navigation drawer"
         >
           <Menu className="h-4 w-4" />
         </Button>
 
-        <div className="flex items-center gap-2">
-          <Badge variant={workspace === 'admin' ? 'indigo' : 'blue'}>
-            {workspace === 'admin' ? 'Admin Panel' : 'Student Panel'}
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <Badge variant={workspace === 'admin' ? 'indigo' : 'blue'} className="shrink-0">
+            <span className="sm:hidden">{workspace === 'admin' ? 'Admin' : 'Student'}</span>
+            <span className="hidden sm:inline">
+              {workspace === 'admin' ? 'Admin Panel' : 'Student Panel'}
+            </span>
           </Badge>
           {user?.isDemo && (
             <Badge variant="neutral" className="hidden sm:inline-flex">
@@ -46,7 +49,7 @@ export function TopBar({ workspace, onOpenMobileDrawer }: TopBarProps) {
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-2">
         {canAccessAdmin && (
           <Button
             variant="outline"
@@ -70,7 +73,13 @@ export function TopBar({ workspace, onOpenMobileDrawer }: TopBarProps) {
           </Link>
         </Button>
 
-        <Button variant="ghost" size="icon" asChild aria-label="Public exam overview">
+        <Button
+          variant="ghost"
+          size="icon"
+          asChild
+          aria-label="Public exam overview"
+          className="hidden sm:inline-flex"
+        >
           <Link to="/exam-info" title="View Public Exam Information Center">
             <ExternalLink className="h-4 w-4" />
           </Link>

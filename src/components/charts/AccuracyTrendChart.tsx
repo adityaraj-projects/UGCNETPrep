@@ -17,7 +17,7 @@ interface AccuracyPoint {
 
 export function AccuracyTrendChart({ data }: { data: AccuracyPoint[] }) {
   return (
-    <div className="h-64 w-full">
+    <div className="h-64 w-full min-w-0 overflow-hidden">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="#cbd5e1" strokeOpacity={0.35} />
