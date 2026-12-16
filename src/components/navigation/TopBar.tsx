@@ -1,0 +1,78 @@
+import { ArrowLeftRight, Bell, ExternalLink, Menu } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../contexts/AuthContext';
+import type { ActiveWorkspace } from '../../types/domain';
+import { ThemeToggle } from '../common/ThemeToggle';
+import { Badge } from '../ui/badge';
+import { Button } from '../ui/button';
+
+interface TopBarProps {
+  workspace: ActiveWorkspace;
+  onOpenMobileDrawer: () => void;
+}
+
+export function TopBar({ workspace, onOpenMobileDrawer }: TopBarProps) {
+  const { user, canAccessAdmin, setActiveWorkspace } = useAuth();
+  const navigate = useNavigate();
+
+  const handleSwitchWorkspace = () => {
+    const next: ActiveWorkspace = workspace === 'admin' ? 'student' : 'admin';
+    setActiveWorkspace(next);
+    navigate(next === 'admin' ? '/admin' : '/student');
+  };
+
+  return (
+    <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-xs sm:px-6 dark:border-slate-800 dark:bg-[#0D1320]/95">
+      <div className="flex items-center gap-3">
+        <Button
+          variant="outline"
+          size="icon"
+          className="lg:hidden"
+          onClick={onOpenMobileDrawer}
+          aria-label="Open navigation drawer"
+        >
+          <Menu className="h-4 w-4" />
+        </Button>
+
+        <div className="flex items-center gap-2">
+          <Badge variant={workspace === 'admin' ? 'indigo' : 'blue'}>
+            {workspace === 'admin' ? 'Admin Panel' : 'Student Panel'}
+          </Badge>
+          {user?.isDemo && (
+            <Badge variant="neutral" className="hidden sm:inline-flex">
+              Demo Mode
+            </Badge>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2">
+        {canAccessAdmin && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleSwitchWorkspace}
+            className="hidden sm:inline-flex"
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" />
+            {workspace === 'admin' ? 'Switch to Student Prep' : 'Switch to Admin'}
+          </Button>
+        )}
+
+        <Button variant="ghost" size="icon" asChild aria-label="Notifications">
+          <Link to={workspace === 'admin' ? '/admin/exam-info' : '/student/notifications'}>
+            <Bell className="h-4 w-4" />
+          </Link>
+        </Button>
+
+        <Button variant="ghost" size="icon" asChild aria-label="Public exam overview">
+          <Link to="/exam-info" title="View Public Exam Information Center">
+            <ExternalLink className="h-4 w-4" />
+          </Link>
+        </Button>
+
+        <ThemeToggle />
+      </div>
+    </header>
+  );
+}

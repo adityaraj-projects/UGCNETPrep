@@ -1,0 +1,99 @@
+import { requireSupabase } from '../lib/supabase/client';
+import type { Database, Json } from '../lib/supabase/types';
+
+export type PyqAttemptRow = Database['public']['Tables']['pyq_attempts']['Row'];
+export type PyqBookmarkRow = Database['public']['Tables']['pyq_bookmarks']['Row'];
+
+export interface PyqSubmissionResult {
+  attempt_id: string;
+  is_correct: boolean;
+  marks_awarded: number;
+  correct_option_labels: string[];
+  structured_answer: Record<string, unknown>;
+  explanation: string | null;
+  verified_answer_key: string | null;
+}
+
+export async function submitPyqAttempt(params: {
+  questionId: string;
+  submittedAnswer: Json;
+  timeSpentSeconds?: number;
+}): Promise<PyqSubmissionResult> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('submit_pyq_attempt', {
+    p_question_id: params.questionId,
+    p_submitted_answer: params.submittedAnswer,
+    p_time_spent_seconds: params.timeSpentSeconds ?? 0,
+  });
+  if (error) throw new Error(error.message);
+  return data as unknown as PyqSubmissionResult;
+}
+
+export async function fetchPyqSolution(
+  questionId: string,
+): Promise<Omit<PyqSubmissionResult, 'attempt_id' | 'is_correct' | 'marks_awarded'> | null> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('get_pyq_solution', {
+    p_question_id: questionId,
+  });
+  if (error) throw new Error(error.message);
+  return data as unknown as Omit<
+    PyqSubmissionResult,
+    'attempt_id' | 'is_correct' | 'marks_awarded'
+  > | null;
+}
+
+export async function listStudentPyqAttempts(userId: string): Promise<PyqAttemptRow[]> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('pyq_attempts')
+    .select('*')
+    .eq('user_id', userId)
+    .order('attempted_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+export async function listStudentPyqBookmarks(userId: string): Promise<PyqBookmarkRow[]> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('pyq_bookmarks')
+    .select('*')
+    .eq('user_id', userId);
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+export async function upsertPyqBookmark(params: {
+  userId: string;
+  questionId: string;
+  isDifficultFlagged?: boolean;
+  personalNote?: string | null;
+}): Promise<PyqBookmarkRow> {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from('pyq_bookmarks')
+    .upsert(
+      {
+        user_id: params.userId,
+        question_id: params.questionId,
+        is_difficult_flagged: params.isDifficultFlagged ?? false,
+        personal_note: params.personalNote ?? null,
+      },
+      { onConflict: 'user_id,question_id' },
+    )
+    .select('*')
+    .single();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function removePyqBookmark(userId: string, questionId: string): Promise<void> {
+  const client = requireSupabase();
+  const { error } = await client
+    .from('pyq_bookmarks')
+    .delete()
+    .eq('user_id', userId)
+    .eq('question_id', questionId);
+  if (error) throw new Error(error.message);
+}

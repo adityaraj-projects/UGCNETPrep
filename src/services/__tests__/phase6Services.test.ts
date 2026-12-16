@@ -1,0 +1,309 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mockFrom = vi.fn();
+const mockRpc = vi.fn();
+
+vi.mock('../../lib/supabase/client', () => ({
+  isSupabaseConfigured: true,
+  supabase: {
+    from: (...args: unknown[]) => mockFrom(...args),
+    rpc: (...args: unknown[]) => mockRpc(...args),
+  },
+  requireSupabase: () => ({
+    from: (...args: unknown[]) => mockFrom(...args),
+    rpc: (...args: unknown[]) => mockRpc(...args),
+  }),
+}));
+
+describe('Phase 6 Mock Examination Services (mocked Supabase client)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('startMockAttemptRpc invokes server-authoritative start_mock_attempt RPC and propagates window cutoff errors', async () => {
+    const { startMockAttemptRpc } = await import('../mockAttemptService');
+
+    mockRpc.mockResolvedValueOnce({
+      data: {
+        attempt: { id: 'att-1', status: 'in_progress', expires_at: '2026-12-20T12:00:00Z' },
+        resumed: false,
+      },
+      error: null,
+    });
+    const res = await startMockAttemptRpc('mock-1');
+    expect(mockRpc).toHaveBeenCalledWith('start_mock_attempt', { p_mock_test_id: 'mock-1' });
+    expect(res.attempt.id).toBe('att-1');
+
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Mock test availability window has ended' },
+    });
+    await expect(startMockAttemptRpc('mock-expired')).rejects.toThrow(
+      /availability window has ended/i,
+    );
+  });
+
+  it('fetchMockAttemptDetail queries only safe non-answer-key question & option columns', async () => {
+    const { fetchMockAttemptDetail } = await import('../mockAttemptService');
+
+    const selectedCols: Record<string, string> = {};
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'test_attempts') {
+        return {
+          select: () => ({
+            eq: () => ({
+              single: () =>
+                Promise.resolve({
+                  data: {
+                    id: 'att-1',
+                    mock_test_id: 'mock-1',
+                    status: 'in_progress',
+                  },
+                  error: null,
+                }),
+            }),
+          }),
+        };
+      }
+      if (table === 'mock_tests') {
+        return {
+          select: () => ({
+            eq: () => ({
+              single: () =>
+                Promise.resolve({
+                  data: {
+                    id: 'mock-1',
+                    title: 'Paper I Mock',
+                    positive_mark: 2,
+                    negative_mark: 0.5,
+                    negative_marking_enabled: true,
+                    use_question_level_marking: false,
+                  },
+                  error: null,
+                }),
+            }),
+          }),
+        };
+      }
+      if (table === 'mock_test_sections') {
+        return {
+          select: () => ({
+            eq: () => ({
+              order: () => Promise.resolve({ data: [], error: null }),
+            }),
+          }),
+        };
+      }
+      if (table === 'mock_test_questions') {
+        return {
+          select: () => ({
+            eq: () => ({
+              order: () =>
+                Promise.resolve({
+                  data: [
+                    {
+                      id: 'mtq-1',
+                      mock_test_id: 'mock-1',
+                      question_id: 'q-1',
+                      section_id: null,
+                      section_label: null,
+                      sort_order: 1,
+                      marks_override: null,
+                      negative_marks_override: null,
+                    },
+                  ],
+                  error: null,
+                }),
+            }),
+          }),
+        };
+      }
+      if (table === 'test_answers') {
+        return {
+          select: () => ({
+            eq: () => Promise.resolve({ data: [], error: null }),
+          }),
+        };
+      }
+      if (table === 'questions') {
+        return {
+          select: (cols: string) => {
+            selectedCols.questions = cols;
+            return {
+              in: () =>
+                Promise.resolve({
+                  data: [
+                    {
+                      id: 'q-1',
+                      paper_id: 'p-1',
+                      subject_id: null,
+                      unit_id: null,
+                      topic_id: null,
+                      subtopic_id: null,
+                      question_type: 'single_correct',
+                      source_type: 'verified_practice',
+                      stem: 'Sample stem',
+                      secondary_stem: null,
+                      passage_text: null,
+                      difficulty_level: 'moderate',
+                      marks: 2,
+                      negative_marks: 0,
+                      evaluation_mode: 'all_or_nothing',
+                      numerical_tolerance: 0,
+                      language: 'English',
+                      source_reference: null,
+                    },
+                  ],
+                  error: null,
+                }),
+            };
+          },
+        };
+      }
+      if (table === 'question_options') {
+        return {
+          select: (cols: string) => {
+            selectedCols.question_options = cols;
+            return {
+              in: () => ({
+                order: () =>
+                  Promise.resolve({
+                    data: [
+                      {
+                        id: 'opt-1',
+                        question_id: 'q-1',
+                        option_label: 'A',
+                        option_text: 'Choice A',
+                        sort_order: 1,
+                      },
+                    ],
+                    error: null,
+                  }),
+              }),
+            };
+          },
+        };
+      }
+      return {};
+    });
+
+    const bundle = await fetchMockAttemptDetail('att-1');
+    expect(bundle.questions).toHaveLength(1);
+    expect(selectedCols.questions).not.toContain('explanation');
+    expect(selectedCols.questions).not.toContain('verified_answer_key');
+    expect(selectedCols.question_options).not.toContain('is_correct');
+    expect(selectedCols.question_options).not.toContain('match_pair_key');
+  });
+
+  it('saveMockAnswerRpc, submitMockAttemptRpc, and fetchMockAttemptReviewRpc respect server guards', async () => {
+    const { saveMockAnswerRpc, submitMockAttemptRpc, fetchMockAttemptReviewRpc } = await import(
+      '../mockAttemptService'
+    );
+
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Attempt expired' },
+    });
+    await expect(
+      saveMockAnswerRpc({
+        attemptId: 'att-1',
+        questionId: 'q-1',
+        submittedAnswer: { selected_labels: ['A'] },
+        isVisited: true,
+        isAnswered: true,
+        isMarkedForReview: false,
+      }),
+    ).rejects.toThrow(/Attempt expired/i);
+
+    mockRpc.mockResolvedValueOnce({
+      data: { already_submitted: true, status: 'submitted', total_score: 50 },
+      error: null,
+    });
+    const sub = await submitMockAttemptRpc('att-1', false);
+    expect(sub.already_submitted).toBe(true);
+
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Answer keys locked until scheduled window closes' },
+    });
+    await expect(fetchMockAttemptReviewRpc('att-1')).rejects.toThrow(/Answer keys locked/i);
+  });
+
+  it('cloneMockTestRpc clones locked mocks and updateMockTest propagates DB immutability lock error', async () => {
+    const { cloneMockTestRpc, updateMockTest } = await import('../mockTestService');
+
+    mockRpc.mockResolvedValueOnce({
+      data: { id: 'mock-clone', title: 'Mock Copy', status: 'draft' },
+      error: null,
+    });
+    const cloned = await cloneMockTestRpc('mock-locked', 'Mock Copy');
+    expect(mockRpc).toHaveBeenCalledWith('clone_mock_test', {
+      p_mock_test_id: 'mock-locked',
+      p_new_title: 'Mock Copy',
+    });
+    expect(cloned.status).toBe('draft');
+
+    mockFrom.mockImplementationOnce(() => ({
+      update: () => ({
+        eq: () => ({
+          select: () => ({
+            single: () =>
+              Promise.resolve({
+                data: null,
+                error: {
+                  message:
+                    'Mock test has existing student attempts; scoring configuration is immutable. Clone this mock test instead.',
+                },
+              }),
+          }),
+        }),
+      }),
+    }));
+
+    await expect(
+      updateMockTest('mock-locked', {
+        exam_cycle_id: '11111111-1111-4111-8111-111111111111',
+        title: 'Edited Locked Mock',
+        test_mode: 'paper_1',
+        duration_minutes: 90,
+        total_marks: 100,
+        positive_mark: 2,
+        negative_mark: 0,
+        negative_marking_enabled: false,
+        allow_section_switching: true,
+        shuffle_questions: false,
+        use_question_level_marking: false,
+        schedule_mode: 'practice',
+        answer_release_policy: 'on_submit',
+        status: 'published',
+      }),
+    ).rejects.toThrow(/immutable/i);
+  });
+
+  it('deterministicMockShuffle preserves section grouping and remains stable across reloads for the same attemptId', async () => {
+    const { deterministicMockShuffle } = await import('../mockAttemptService');
+
+    const input = [
+      { id: 'q-a1', section_id: 'sec-1' },
+      { id: 'q-a2', section_id: 'sec-1' },
+      { id: 'q-a3', section_id: 'sec-1' },
+      { id: 'q-a4', section_id: 'sec-1' },
+      { id: 'q-b1', section_id: 'sec-2' },
+      { id: 'q-b2', section_id: 'sec-2' },
+      { id: 'q-b3', section_id: 'sec-2' },
+      { id: 'q-b4', section_id: 'sec-2' },
+    ];
+
+    const run1 = deterministicMockShuffle(input, 'attempt-alpha');
+    const run2 = deterministicMockShuffle(input, 'attempt-alpha');
+    const runBeta = deterministicMockShuffle(input, 'attempt-beta');
+
+    // Identical across page reloads for the same attempt seed
+    expect(run1.map((x) => x.id)).toEqual(run2.map((x) => x.id));
+    // Section grouping stays contiguous: first 4 belong to sec-1, last 4 to sec-2
+    expect(run1.slice(0, 4).every((x) => x.section_id === 'sec-1')).toBe(true);
+    expect(run1.slice(4, 8).every((x) => x.section_id === 'sec-2')).toBe(true);
+    // Different attempt ID produces a different deterministic permutation
+    expect(run1.map((x) => x.id)).not.toEqual(runBeta.map((x) => x.id));
+  });
+});
