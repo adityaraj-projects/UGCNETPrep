@@ -32,10 +32,11 @@ END $$;
 | Verification Check | Coverage in Original Report | Corrected Coverage |
 |---|---|---|
 | `clone_mock_test` student denial | Swallowed `P0001` (False Positive) | Exact `'Admin privileges required to clone mock tests'` message check outside assertion scope |
-| Direct `UPDATE test_attempts` & `UPDATE/INSERT test_answers` | Only tested `UPDATE test_attempts` | Tests `UPDATE` & `INSERT` on `test_attempts` & `test_answers` under isolated `insufficient_privilege` check |
+| Direct `UPDATE`/`INSERT` on `test_attempts` & `test_answers` + `user_roles` escalation | Only tested `UPDATE test_attempts` | Tests `UPDATE` & `INSERT` on `test_attempts` & `test_answers`, plus `INSERT user_roles ('super_admin')` under isolated `insufficient_privilege` checks |
 | Cross-student `test_attempts` isolation (`A` vs `B`) | Omitted | Symmetric checks: Student B reads `0` rows of A's attempts, Student A reads `0` rows of B's attempts |
 | Cross-student `test_answers` isolation (`A` vs `B`) | Omitted | Symmetric checks + cross-student `save_mock_answer` & `submit_mock_attempt` RPC denial |
 | `student_topic_progress` ownership (`A` vs `B`) | Omitted | Both students insert progress rows; cross-student `SELECT` counts verified `= 0` and cross-user `UPDATE` affects `0` rows |
+| `auth.users` & `0002` `handle_new_user()` + dual JWT claims | Single `claim.sub` only | Verifies `v_profile_cnt = 3` from `handle_new_user()` trigger and sets both `request.jwt.claim.sub` and `request.jwt.claims` |
 | `question_answer_keys` protection | Omitted | Verified student `SELECT COUNT(*) FROM public.question_answer_keys = 0` even when Admin has inserted keys |
 | Separate Admin functional verification | Stubbed comment only | Tests Admin question/key creation, mock publish, `clone_mock_test`, immutability lock after attempt #1, archival, and historical read by Student A |
 | Execution model distinction | Brief note | Explicit section separating PostgreSQL SQL Editor role simulation (`SET LOCAL ROLE`) from real PostgREST HTTP + GoTrue JWT verification |

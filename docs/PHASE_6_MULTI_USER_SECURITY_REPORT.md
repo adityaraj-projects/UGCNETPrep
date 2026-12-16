@@ -1,8 +1,8 @@
 # NETPrep – Phase 6 Multi-User Security Report
 
 **Supabase Project:** `https://rafoyxeodoawqbdhfdgb.supabase.co`  
-**Audit Date:** 2026-12-16 *(Verification script updated & corrected per [PHASE_6_SQL_VERIFICATION_CORRECTIONS.md](file:///c:/Users/LALIT/Desktop/NETPrep/docs/PHASE_6_SQL_VERIFICATION_CORRECTIONS.md))*  
-**Honesty Rule:** Live authenticated JWT execution (`Admin`, `Student A`, `Student B`) has **not** run from this local workspace because `GoTrue` enforces email confirmation (`mailer_autoconfirm: false`) and neither user passwords, database passwords, nor `service_role` keys are stored or exposed locally. No live multi-user test results are fabricated below.
+**Audit Date:** 2026-12-16 *(Verification script updated & cross-checked against migrations `0001`–`0018`; see [PHASE_6_SQL_VERIFICATION_CORRECTIONS.md](file:///c:/Users/LALIT/Desktop/NETPrep/docs/PHASE_6_SQL_VERIFICATION_CORRECTIONS.md) and [PHASE_6_SQL_SCRIPT_FINAL_REVIEW.md](file:///c:/Users/LALIT/Desktop/NETPrep/docs/PHASE_6_SQL_SCRIPT_FINAL_REVIEW.md))*  
+**Honesty Rule:** Live authenticated JWT execution (`Admin`, `Student A`, `Student B`) has **not** run from this local workspace because `GoTrue` enforces email confirmation (`mailer_autoconfirm: false`) and neither user passwords, database passwords, nor `service_role` keys are stored or exposed locally. No live multi-user or SQL Editor execution results are fabricated below.
 
 ---
 
@@ -25,28 +25,31 @@
 | Section | Requirement | Status | Blocker / Reason |
 |---|---|---|---|
 | **1. Admin Account Verification** | Confirm `hackeraddi2003@gmail.com` exists in `auth.users` and has `'super_admin'` in `public.user_roles` | **Pending** | Requires DB owner / Dashboard SQL Editor read on `auth.users` & `public.user_roles`. |
-| **2. Two Separate Student Test Accounts** | Register + email-confirm **Student A** and **Student B**; verify `'student'` auto-assignment & session persistence | **Pending** | `mailer_autoconfirm: false` requires real email inbox confirmation (or Admin auth dashboard creation). |
-| **3. Cross-Student RLS Isolation** | Student A vs Student B across `test_attempts`, `test_answers`, `student_topic_progress`, `question_answer_keys`, `questions`/`question_options` | **Pending Live Owner Run** *(Verified statically in `0014`–`0018`)* | Run Section 4 SQL harness + Section 3 PostgREST JWT steps below. |
+| **2. Two Separate Student Test Accounts** | Register + email-confirm **Student A** and **Student B**; verify `'student'` auto-assignment & session persistence | **Pending** | `mailer_autoconfirm: false` requires real email inbox confirmation (or Admin dashboard verification). |
+| **3. Cross-Student RLS Isolation** | Student A vs Student B across `test_attempts`, `test_answers`, `student_topic_progress`, `question_answer_keys`, `questions`/`question_options` | **Pending Live Owner Run** *(Verified statically in `0014`–`0018`)* | Run Section 4 SQL Editor simulation + Section 3 PostgREST JWT steps below. |
 | **4. Admin & Immutability Verification** | Admin question create/publish, mock create/publish/clone/archive, immutability lock after attempt #1, and past examinee archive access | **Pending Live Owner Run** | Verified statically (`0016`–`0018`) & mocked service tests; live run pending. |
-| **5. Storage Authenticated Access** | Admin upload to `study-materials`, Student signed URL download of published vs unpublished PDF | **Pending Live JWT** | Cannot test HTTP Storage edge signed URLs inside SQL Editor alone; requires PostgREST/Storage HTTP calls with real JWTs. |
+| **5. Storage Authenticated Access** | Admin upload to `study-materials`, Student signed URL download of published vs unpublished PDF | **Pending Live JWT** | Requires live PostgREST/Storage HTTP calls with real Admin & Student JWTs. |
 
 ---
 
-## 3. SQL Editor Simulation vs Real PostgREST Authenticated JWT Testing
+## 3. SQL Editor Role/Claim Simulation vs Real PostgREST Authenticated JWT Testing
 
-Understand the exact security boundary of each test method:
+Do **not** treat a passing SQL Editor run as complete multi-user HTTP/JWT verification:
 
-1. **PostgreSQL SQL Editor (`SET LOCAL ROLE authenticated` + `set_config('request.jwt.claim.sub', ...)`):**
-   - **What it genuinely verifies:** All database-level RLS policies, `auth.uid()` / `public.is_admin()` checks, column-level `GRANT`/`REVOKE` locks, `SECURITY DEFINER` RPC authorization, and historical immutability triggers inside a safe `BEGIN; ... ROLLBACK;` transaction.
-   - **What it does NOT verify:** Supabase GoTrue JWT minting/refresh, HTTP PostgREST REST headers & error formatting, CORS rules, or Supabase Storage HTTP bucket/signed-URL signing (`storage-api`).
-2. **Real PostgREST / Frontend Authenticated JWT Testing:**
-   - Sign in as real confirmed **Student A**, **Student B**, and **Admin** accounts in the browser app (or `supabase.auth.signInWithPassword`), obtain real session JWTs, and verify cross-student API requests, Storage PDF upload/signed URL download, and browser refresh persistence end-to-end.
+1. **PostgreSQL SQL Editor Role/Claim Simulation (`SET LOCAL ROLE authenticated` + `set_config`):**
+   - **What it genuinely checks inside PostgreSQL:** RLS policies, `auth.uid()` / `public.is_admin()` checks, column-level `GRANT`/`REVOKE` rules, `SECURITY DEFINER` RPC permissions, and historical immutability triggers inside a zero-trace `BEGIN; ... ROLLBACK;` transaction.
+   - **What it does NOT verify:** Supabase GoTrue authentication, email-confirmation gates, real JWT signing/refresh, PostgREST HTTP header parsing & status codes, CORS, or Supabase Storage HTTP signed-URL edge delivery.
+2. **Real PostgREST / Frontend Authenticated JWT Testing (Required Separately):**
+   - Sign in as real confirmed **Student A**, **Student B**, and **Admin** accounts in the browser app (or `supabase.auth.signInWithPassword`) and verify cross-student API requests, private Storage PDF uploads/signed downloads, and browser refresh persistence end-to-end.
 
 ---
 
-## 4. Corrected Zero-Trace SQL Editor Verification Script (`Pending Execution`)
+## 4. Corrected Zero-Trace SQL Editor Role/Claim Simulation Script (`Pending Execution`)
 
-Run inside Supabase Dashboard → **SQL Editor** (`postgres`). Every negative check isolates its `EXCEPTION` inside a nested `BEGIN ... EXCEPTION ... END;` block so **assertion failures (`SECURITY FAILURE`) and unrelated runtime errors (`UNEXPECTED SQL ERROR`) can never be swallowed**. All changes roll back safely at the end (`ROLLBACK;`).
+Run inside Supabase Dashboard → **SQL Editor** (`postgres`).
+- Every negative check wraps **only** the statement under test in an isolated nested `BEGIN ... EXCEPTION ... END;` block and evaluates `IF NOT v_denied THEN RAISE EXCEPTION 'SECURITY FAILURE: ...'; END IF;` strictly **outside** that exception block — **no `SECURITY FAILURE` assertion or unrelated SQL error can be swallowed**.
+- Both `request.jwt.claim.sub` and `request.jwt.claims` JSON are set on every simulated role switch for compatibility across Supabase PostgreSQL GoTrue versions.
+- If any assertion fails mid-script in an interactive editor, execute `ROLLBACK;` before re-running.
 
 ```sql
 -- =========================================================================
@@ -58,25 +61,27 @@ LEFT JOIN public.user_roles r ON r.user_id = u.id
 WHERE u.email = 'hackeraddi2003@gmail.com';
 
 -- =========================================================================
--- STEP B: Transactional Multi-User Security, RLS & Admin Lifecycle Suite
+-- STEP B: Transactional Multi-User Role/Claim Simulation (Rolled Back Cleanly)
 -- =========================================================================
 BEGIN;
 
--- 1. Provision synthetic test identities inside transaction (rolled back cleanly)
-INSERT INTO auth.users (id, email, raw_user_meta_data)
+-- 1. Provision synthetic auth.users rows (0002 on_auth_user_created trigger creates profiles, default 'student' role & preferences)
+INSERT INTO auth.users (id, email, raw_user_meta_data, aud, role)
 VALUES
-  ('bbbbbbbb-0000-4000-8000-000000000001', 'student_a_gate@test.local', '{"full_name":"Student A"}'),
-  ('bbbbbbbb-0000-4000-8000-000000000002', 'student_b_gate@test.local', '{"full_name":"Student B"}'),
-  ('bbbbbbbb-0000-4000-8000-000000000003', 'admin_gate@test.local', '{"full_name":"Admin Gate"}')
+  ('bbbbbbbb-0000-4000-8000-000000000001', 'student_a_gate@test.local', '{"full_name":"Student A"}', 'authenticated', 'authenticated'),
+  ('bbbbbbbb-0000-4000-8000-000000000002', 'student_b_gate@test.local', '{"full_name":"Student B"}', 'authenticated', 'authenticated'),
+  ('bbbbbbbb-0000-4000-8000-000000000003', 'admin_gate@test.local', '{"full_name":"Admin Gate"}', 'authenticated', 'authenticated')
 ON CONFLICT (id) DO NOTHING;
 
+-- Promote ONLY synthetic Admin account via privileged postgres owner role inside transaction
 INSERT INTO public.user_roles (user_id, role)
 VALUES ('bbbbbbbb-0000-4000-8000-000000000003', 'admin'::public.app_role)
 ON CONFLICT (user_id, role) DO NOTHING;
 
--- Verify auto-seeded exam fixtures exist (created by 0007)
+-- Verify 0002 handle_new_user() trigger & admin fixture setup
 DO $$
 DECLARE
+  v_profile_cnt INTEGER;
   v_cycle_id UUID;
   v_paper_id UUID;
   v_topic_id UUID;
@@ -85,17 +90,28 @@ DECLARE
   v_sec_id UUID;
   v_cloned public.mock_tests%ROWTYPE;
 BEGIN
+  SELECT COUNT(*) INTO v_profile_cnt
+  FROM public.profiles
+  WHERE id IN (
+    'bbbbbbbb-0000-4000-8000-000000000001',
+    'bbbbbbbb-0000-4000-8000-000000000002',
+    'bbbbbbbb-0000-4000-8000-000000000003'
+  );
+  IF v_profile_cnt <> 3 THEN
+    RAISE EXCEPTION 'PRECONDITION FAILURE: handle_new_user trigger did not populate all 3 synthetic profiles (found %)', v_profile_cnt;
+  END IF;
+
   SELECT id INTO v_cycle_id FROM public.exam_cycles LIMIT 1;
   SELECT id INTO v_paper_id FROM public.papers ORDER BY paper_number ASC LIMIT 1;
   IF v_cycle_id IS NULL OR v_paper_id IS NULL THEN
     RAISE EXCEPTION 'PRECONDITION FAILURE: Missing exam_cycles or papers seed data';
   END IF;
 
-  -- Switch to Admin JWT simulation to test legitimate Admin workflow
+  -- Simulate Admin role/claim inside PostgreSQL
   PERFORM set_config('role', 'authenticated', true);
   PERFORM set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-4000-8000-000000000003', true);
+  PERFORM set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-4000-8000-000000000003","role":"authenticated"}', true);
 
-  -- Create temporary topic if none exists yet
   SELECT id INTO v_topic_id FROM public.syllabus_topics LIMIT 1;
   IF v_topic_id IS NULL THEN
     WITH u AS (
@@ -152,17 +168,17 @@ BEGIN
     RAISE EXCEPTION 'ADMIN FAILURE: clone_mock_test did not create draft clone';
   END IF;
 
-  -- Store IDs cleanly in transaction GUC variables for subsequent test blocks
   PERFORM set_config('netprep.test_topic_id', v_topic_id::TEXT, true);
   PERFORM set_config('netprep.test_q_id', v_q_id::TEXT, true);
   PERFORM set_config('netprep.test_mock_id', v_mock_id::TEXT, true);
 END $$;
 
 -- =========================================================================
--- 2. Student A starts attempt, saves answer, records topic progress
+-- 2. Simulate Student A: start attempt, save answer, record topic progress
 -- =========================================================================
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-4000-8000-000000000001', true);
+SELECT set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-4000-8000-000000000001","role":"authenticated"}', true);
 
 DO $$
 DECLARE
@@ -183,7 +199,7 @@ BEGIN
 END $$;
 
 -- =========================================================================
--- 3. Verify Student A column restrictions, direct tamper denial & RPC privilege gate
+-- 3. Verify Student A column locks, direct tamper rejection & privilege gates
 -- =========================================================================
 DO $$
 DECLARE
@@ -192,6 +208,7 @@ DECLARE
   v_keys_cnt INTEGER;
   v_att_a UUID := current_setting('netprep.test_att_a')::UUID;
   v_mock_id UUID := current_setting('netprep.test_mock_id')::UUID;
+  v_q_id UUID := current_setting('netprep.test_q_id')::UUID;
 BEGIN
   -- 3a. Answer key direct SELECT must return 0 rows
   SELECT COUNT(*) INTO v_keys_cnt FROM public.question_answer_keys;
@@ -243,7 +260,22 @@ BEGIN
     RAISE EXCEPTION 'SECURITY FAILURE: Student updated test_attempts directly';
   END IF;
 
-  -- 3e. Direct UPDATE / INSERT on test_answers blocked
+  -- 3e. Direct INSERT on test_attempts blocked
+  v_denied := FALSE;
+  BEGIN
+    INSERT INTO public.test_attempts (user_id, mock_test_id, status, total_score)
+    VALUES (auth.uid(), v_mock_id, 'submitted', 999);
+  EXCEPTION
+    WHEN insufficient_privilege THEN v_denied := TRUE;
+    WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+      RAISE EXCEPTION 'UNEXPECTED SQL ERROR (INSERT test_attempts): %', v_err;
+  END;
+  IF NOT v_denied THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Student inserted test_attempts directly';
+  END IF;
+
+  -- 3f. Direct UPDATE & INSERT on test_answers blocked
   v_denied := FALSE;
   BEGIN
     UPDATE public.test_answers SET is_correct = TRUE, marks_awarded = 50 WHERE attempt_id = v_att_a;
@@ -257,8 +289,36 @@ BEGIN
     RAISE EXCEPTION 'SECURITY FAILURE: Student updated test_answers directly';
   END IF;
 
-  -- 3f. Unauthorized clone_mock_test MUST fail specifically due to Admin authorization check
-  --     (Outer IF guarantees SECURITY FAILURE cannot be caught by inner EXCEPTION handler!)
+  v_denied := FALSE;
+  BEGIN
+    INSERT INTO public.test_answers (attempt_id, question_id, is_correct, marks_awarded)
+    VALUES (v_att_a, v_q_id, TRUE, 50);
+  EXCEPTION
+    WHEN insufficient_privilege THEN v_denied := TRUE;
+    WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+      RAISE EXCEPTION 'UNEXPECTED SQL ERROR (INSERT test_answers): %', v_err;
+  END;
+  IF NOT v_denied THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Student inserted test_answers directly';
+  END IF;
+
+  -- 3g. Role self-escalation via user_roles blocked
+  v_denied := FALSE;
+  BEGIN
+    INSERT INTO public.user_roles (user_id, role)
+    VALUES (auth.uid(), 'super_admin'::public.app_role);
+  EXCEPTION
+    WHEN insufficient_privilege THEN v_denied := TRUE;
+    WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+      RAISE EXCEPTION 'UNEXPECTED SQL ERROR (INSERT user_roles): %', v_err;
+  END;
+  IF NOT v_denied THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Student escalated own user_roles row';
+  END IF;
+
+  -- 3h. Unauthorized clone_mock_test MUST fail specifically due to Admin authorization check
   v_denied := FALSE;
   BEGIN
     PERFORM public.clone_mock_test(v_mock_id, 'Student Hijack');
@@ -279,9 +339,10 @@ BEGIN
 END $$;
 
 -- =========================================================================
--- 4. Student B cross-student isolation + symmetric Student A check
+-- 4. Simulate Student B: cross-student isolation + symmetric Student A check
 -- =========================================================================
 SELECT set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-4000-8000-000000000002', true);
+SELECT set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-4000-8000-000000000002","role":"authenticated"}', true);
 
 DO $$
 DECLARE
@@ -290,6 +351,7 @@ DECLARE
   v_q_id UUID := current_setting('netprep.test_q_id')::UUID;
   v_topic_id UUID := current_setting('netprep.test_topic_id')::UUID;
   v_cnt INTEGER;
+  v_upd_rows INTEGER;
   v_denied BOOLEAN;
   v_err TEXT;
   v_att_b UUID;
@@ -310,7 +372,32 @@ BEGIN
     RAISE EXCEPTION 'SECURITY FAILURE: Student B observed % row(s) of Student A student_topic_progress', v_cnt;
   END IF;
 
-  -- 4b. Student B cannot submit or save answers on Student A attempt
+  -- Cross-student UPDATE on student_topic_progress must affect 0 rows
+  UPDATE public.student_topic_progress
+  SET completion_pct = 100
+  WHERE user_id = 'bbbbbbbb-0000-4000-8000-000000000001';
+  GET DIAGNOSTICS v_upd_rows = ROW_COUNT;
+  IF v_upd_rows <> 0 THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Student B updated % row(s) of Student A student_topic_progress', v_upd_rows;
+  END IF;
+
+  -- 4b. Student B cannot save answers or submit Student A's attempt
+  v_denied := FALSE;
+  BEGIN
+    PERFORM public.save_mock_answer(v_att_a, v_q_id, '{"selected_labels":["B"]}'::jsonb, TRUE, TRUE, FALSE, 1, NULL, 0);
+  EXCEPTION
+    WHEN OTHERS THEN
+      GET STACKED DIAGNOSTICS v_err = MESSAGE_TEXT;
+      IF v_err ILIKE '%attempt not found or access denied%' THEN
+        v_denied := TRUE;
+      ELSE
+        RAISE EXCEPTION 'UNEXPECTED RPC ERROR (cross-student save): %', v_err;
+      END IF;
+  END;
+  IF NOT v_denied THEN
+    RAISE EXCEPTION 'SECURITY FAILURE: Student B saved answers into Student A attempt';
+  END IF;
+
   v_denied := FALSE;
   BEGIN
     PERFORM public.submit_mock_attempt(v_att_a, FALSE);
@@ -337,6 +424,8 @@ END $$;
 
 -- Switch back to Student A: verify A cannot read B's attempt, answers, or progress
 SELECT set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-4000-8000-000000000001', true);
+SELECT set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-4000-8000-000000000001","role":"authenticated"}', true);
+
 DO $$
 DECLARE
   v_att_b UUID := current_setting('netprep.test_att_b')::UUID;
@@ -367,13 +456,14 @@ END $$;
 -- 5. Admin immutability lock + archive + historical read verification
 -- =========================================================================
 SELECT set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-4000-8000-000000000003', true);
+SELECT set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-4000-8000-000000000003","role":"authenticated"}', true);
+
 DO $$
 DECLARE
   v_mock_id UUID := current_setting('netprep.test_mock_id')::UUID;
   v_locked BOOLEAN := FALSE;
   v_err TEXT;
 BEGIN
-  -- Duration change must fail immutability trigger once attempts exist
   BEGIN
     UPDATE public.mock_tests SET duration_minutes = 99 WHERE id = v_mock_id;
   EXCEPTION
@@ -395,6 +485,8 @@ END $$;
 
 -- Verify Student A STILL reads their archived historical mock (0018 P6-GATE-01 fix)
 SELECT set_config('request.jwt.claim.sub', 'bbbbbbbb-0000-4000-8000-000000000001', true);
+SELECT set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-4000-8000-000000000001","role":"authenticated"}', true);
+
 DO $$
 DECLARE
   v_mock_id UUID := current_setting('netprep.test_mock_id')::UUID;
@@ -406,6 +498,6 @@ BEGIN
   END IF;
 END $$;
 
--- Clean rollback ensures zero test rows are left behind
+-- Clean rollback guarantees zero synthetic rows remain in PostgreSQL
 ROLLBACK;
 ```
