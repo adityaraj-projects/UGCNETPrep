@@ -34,6 +34,52 @@ export const PUBLIC_NAV_LINKS = [
   { label: 'About NETPrep', path: '/about' },
 ] as const;
 
+export interface PublicDropdownItem {
+  label: string;
+  description: string;
+  path: string;
+  tag: string;
+  iconName: NavItemConfig['iconName'];
+}
+
+export const PUBLIC_PREPARATION_DROPDOWN: PublicDropdownItem[] = [
+  {
+    label: 'Hierarchical Syllabus',
+    description: '6-level Paper 1 & configurable Paper 2 topic mastery tracker.',
+    path: '/student/syllabus',
+    tag: 'Workspace',
+    iconName: 'BookOpen',
+  },
+  {
+    label: 'PYQ Repository',
+    description: 'Year-tagged Official Previous Year Questions with explanations.',
+    path: '/student/practice',
+    tag: 'Workspace',
+    iconName: 'FileQuestion',
+  },
+  {
+    label: '7-Format MCQ Practice',
+    description: 'Assertion-Reason, Match the Following, Statements & Numerical.',
+    path: '/student/mcq',
+    tag: 'Workspace',
+    iconName: 'FileCheck2',
+  },
+  {
+    label: 'NTA Mock Simulator',
+    description: 'Timed Paper I & II simulator with 5-state question palette.',
+    path: '/student/mocks',
+    tag: 'Workspace',
+    iconName: 'ClipboardCheck',
+  },
+  {
+    label: 'Preparation Guide',
+    description: '7-stage closed-loop methodology & readiness metrics.',
+    path: '/about',
+    tag: 'Public',
+    iconName: 'CalendarCheck',
+  },
+];
+
 export const STUDENT_NAV_ITEMS: NavItemConfig[] = [
   {
     id: 'student-overview',

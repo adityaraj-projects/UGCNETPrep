@@ -1,6 +1,6 @@
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { AppSidebar } from '../components/navigation/AppSidebar';
 import { MobileBottomNav } from '../components/navigation/MobileBottomNav';
@@ -21,8 +21,22 @@ export function WorkspaceShell({
   mobilePrimaryPaths,
 }: WorkspaceShellProps) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [drawerState, setDrawerState] = useState({ open: false, route: '' });
   const { pathname } = useLocation();
+
+  const mobileDrawerOpen = drawerState.open && drawerState.route === pathname;
+  const setMobileDrawerOpen = (open: boolean) => {
+    setDrawerState({ open, route: pathname });
+  };
+
+  useEffect(() => {
+    if (!mobileDrawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDrawerState({ open: false, route: pathname });
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [mobileDrawerOpen, pathname]);
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-900 dark:bg-[#090D16] dark:text-slate-100">
@@ -37,31 +51,43 @@ export function WorkspaceShell({
       </div>
 
       {/* Mobile slide-over drawer */}
-      {mobileDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true">
-          <div
-            className="fixed inset-0 bg-slate-950/60"
-            onClick={() => setMobileDrawerOpen(false)}
-          />
-          <div className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col bg-white dark:bg-[#0D1320]">
-            <button
-              type="button"
+      <AnimatePresence>
+        {mobileDrawerOpen && (
+          <div className="fixed inset-0 z-50 flex lg:hidden" role="dialog" aria-modal="true">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="fixed inset-0 bg-slate-950/60 backdrop-blur-[1px]"
               onClick={() => setMobileDrawerOpen(false)}
-              aria-label="Close navigation drawer"
-              className="absolute right-3 top-4 z-20 rounded-md p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              <X className="h-4 w-4" />
-            </button>
-            <AppSidebar
-              items={navItems}
-              workspace={workspace}
-              collapsed={false}
-              onToggleCollapse={() => {}}
-              onItemSelect={() => setMobileDrawerOpen(false)}
             />
+            <motion.div
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+              className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col bg-white shadow-2xl dark:bg-[#0D1320]"
+            >
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                aria-label="Close navigation drawer"
+                className="absolute right-3 top-4 z-20 flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <AppSidebar
+                items={navItems}
+                workspace={workspace}
+                collapsed={false}
+                onToggleCollapse={() => {}}
+                onItemSelect={() => setMobileDrawerOpen(false)}
+              />
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
 
       {/* Main content region */}
       <div className="flex min-w-0 flex-1 flex-col">

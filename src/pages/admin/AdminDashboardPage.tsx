@@ -389,14 +389,16 @@ export function AdminDashboardPage() {
       {/* Statistics Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {statsCards.map((stat) => (
-          <Link key={stat.id} to={stat.moduleRoute} className="block group">
-            <Card className="h-full transition-colors group-hover:border-indigo-300 dark:group-hover:border-indigo-800">
+          <Link key={stat.id} to={stat.moduleRoute} className="group block">
+            <Card className="h-full border-t-2 border-t-indigo-600/80 transition-all group-hover:-translate-y-0.5 group-hover:border-indigo-300 group-hover:shadow-md dark:border-t-indigo-500 dark:group-hover:border-indigo-800">
               <CardHeader className="pb-2">
-                <CardDescription className="flex items-center justify-between">
-                  <span>{stat.label}</span>
-                  <ArrowRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-hover:translate-x-0.5" />
+                <CardDescription className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-slate-600 dark:text-slate-300">
+                    {stat.label}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-hover:translate-x-0.5 group-hover:text-indigo-600" />
                 </CardDescription>
-                <CardTitle className="font-mono text-2xl">{stat.value}</CardTitle>
+                <CardTitle className="font-mono text-2xl tabular-nums">{stat.value}</CardTitle>
               </CardHeader>
               <CardContent>
                 <Badge

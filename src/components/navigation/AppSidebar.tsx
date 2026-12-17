@@ -83,11 +83,11 @@ export function AppSidebar({
                     title={collapsed ? item.label : undefined}
                     className={({ isActive }) =>
                       cn(
-                        'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
+                        'relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium transition-all',
                         collapsed && 'justify-center px-2',
                         isActive
-                          ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300'
-                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-slate-100',
+                          ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/80 dark:bg-indigo-950/75 dark:text-indigo-200 dark:ring-indigo-800/70'
+                          : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-slate-100',
                       )
                     }
                   >

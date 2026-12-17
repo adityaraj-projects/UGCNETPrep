@@ -17,6 +17,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link } from 'react-router-dom';
 import { AccuracyTrendChart } from '../../components/charts/AccuracyTrendChart';
+import { AnimatedProgressRing } from '../../components/common/AnimatedProgressRing';
 import { DemoDataNotice } from '../../components/common/DemoDataNotice';
 import { PageHeader } from '../../components/common/PageHeader';
 import { VerificationBadge } from '../../components/common/VerificationBadge';
@@ -413,6 +414,57 @@ export function StudentDashboardPage() {
             : undefined
         }
       />
+
+      {/* Student Preparation Command Banner */}
+      <Card className="overflow-hidden border-indigo-200/80 bg-gradient-to-br from-white via-white to-indigo-50/40 dark:border-indigo-900/60 dark:from-[#111827] dark:via-[#111827] dark:to-indigo-950/25">
+        <CardContent className="flex flex-col justify-between gap-6 p-5 lg:flex-row lg:items-center">
+          <div className="flex flex-wrap items-center gap-5">
+            <AnimatedProgressRing
+              value={displayedSyllabusPct}
+              size={88}
+              strokeWidth={8}
+              accent="indigo"
+              label="Syllabus completion"
+              sublabel="Syllabus"
+            />
+            <AnimatedProgressRing
+              value={overall.overallReadinessPct}
+              size={88}
+              strokeWidth={8}
+              accent="cyan"
+              label="Exam readiness"
+              sublabel="Readiness"
+            />
+            <div className="min-w-0 space-y-1">
+              <Badge variant="indigo">Daily Academic Command</Badge>
+              <p className="text-base font-bold text-slate-900 dark:text-white">
+                Continue Learning &amp; Next Actions
+              </p>
+              <p className="max-w-md text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                Syllabus coverage and timed exam readiness are measured independently for accurate
+                self-assessment.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            <Button variant="outline" size="sm" asChild className="min-h-[38px]">
+              <Link to="/student/syllabus">Syllabus Tracker</Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild className="min-h-[38px]">
+              <Link to="/student/mcq">MCQ Practice</Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild className="min-h-[38px]">
+              <Link to="/student/practice">PYQ Archive</Link>
+            </Button>
+            <Button size="sm" asChild className="min-h-[38px]">
+              <Link to="/student/mocks">
+                Mock Exams <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Top KPI Row */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
