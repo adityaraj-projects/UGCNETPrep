@@ -416,13 +416,15 @@ export function StudentDashboardPage() {
 
       {/* Top KPI Row */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card>
+        <Card className="hover:border-indigo-200 hover:shadow-sm dark:hover:border-indigo-800/80">
           <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between">
-              <span>Syllabus Completion</span>
-              <BookOpen className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            <CardDescription className="flex items-center justify-between gap-2">
+              <span className="font-medium text-slate-600 dark:text-slate-300">Syllabus Completion</span>
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
+                <BookOpen className="h-4 w-4" />
+              </span>
             </CardDescription>
-            <CardTitle className="font-mono text-2xl">
+            <CardTitle className="font-mono text-2xl tabular-nums">
               {formatPercent(displayedSyllabusPct)}
             </CardTitle>
           </CardHeader>
@@ -432,13 +434,15 @@ export function StudentDashboardPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="hover:border-emerald-200 hover:shadow-sm dark:hover:border-emerald-800/80">
           <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between">
-              <span>Mock Exam Readiness</span>
-              <TrendingUp className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <CardDescription className="flex items-center justify-between gap-2">
+              <span className="font-medium text-slate-600 dark:text-slate-300">Mock Exam Readiness</span>
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/70 dark:text-emerald-400">
+                <TrendingUp className="h-4 w-4" />
+              </span>
             </CardDescription>
-            <CardTitle className="font-mono text-2xl">
+            <CardTitle className="font-mono text-2xl tabular-nums">
               {formatPercent(overall.overallReadinessPct)}
             </CardTitle>
           </CardHeader>
@@ -454,13 +458,15 @@ export function StudentDashboardPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="hover:border-blue-200 hover:shadow-sm dark:hover:border-blue-800/80">
           <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between">
-              <span>PYQs Solved</span>
-              <Target className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            <CardDescription className="flex items-center justify-between gap-2">
+              <span className="font-medium text-slate-600 dark:text-slate-300">PYQs Solved</span>
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-950/70 dark:text-blue-400">
+                <Target className="h-4 w-4" />
+              </span>
             </CardDescription>
-            <CardTitle className="font-mono text-2xl">
+            <CardTitle className="font-mono text-2xl tabular-nums">
               {overall.totalPyqsSolved}{' '}
               <span className="text-sm font-normal text-slate-400">/ {overall.totalPyqs}</span>
             </CardTitle>
@@ -477,13 +483,15 @@ export function StudentDashboardPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="hover:border-amber-200 hover:shadow-sm dark:hover:border-amber-800/80">
           <CardHeader className="pb-2">
-            <CardDescription className="flex items-center justify-between">
-              <span>2027 Prep Milestone</span>
-              <CalendarClock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            <CardDescription className="flex items-center justify-between gap-2">
+              <span className="font-medium text-slate-600 dark:text-slate-300">2027 Prep Milestone</span>
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-950/70 dark:text-amber-400">
+                <CalendarClock className="h-4 w-4" />
+              </span>
             </CardDescription>
-            <CardTitle className="font-mono text-2xl">
+            <CardTitle className="font-mono text-2xl tabular-nums">
               {data.targetExamMilestoneDays} days
             </CardTitle>
           </CardHeader>
@@ -502,17 +510,24 @@ export function StudentDashboardPage() {
       {/* Paper 1 and Paper 2 Cards */}
       <div className="grid gap-5 lg:grid-cols-2">
         {[data.paper1, data.paper2].map((paper) => (
-          <Card key={paper.paperCode}>
+          <Card
+            key={paper.paperCode}
+            className={
+              paper.paperCode === 'paper_1'
+                ? 'border-t-2 border-t-blue-500 hover:shadow-md dark:border-t-blue-500'
+                : 'border-t-2 border-t-indigo-600 hover:shadow-md dark:border-t-indigo-500'
+            }
+          >
             <CardHeader className="pb-3">
               <div className="flex items-start justify-between gap-2">
-                <div>
+                <div className="min-w-0">
                   <Badge variant={paper.paperCode === 'paper_1' ? 'blue' : 'indigo'} className="mb-2">
                     {paper.paperCode === 'paper_1' ? 'Paper 1 · General' : 'Paper 2 · Subject'}
                   </Badge>
                   <CardTitle>{paper.title}</CardTitle>
                   <CardDescription>{paper.subtitle}</CardDescription>
                 </div>
-                <Button variant="ghost" size="sm" asChild>
+                <Button variant="outline" size="sm" asChild className="shrink-0">
                   <Link to="/student/syllabus">
                     Units <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
@@ -520,24 +535,24 @@ export function StudentDashboardPage() {
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-3 gap-3 rounded-lg bg-slate-50 p-3 text-center dark:bg-slate-900/70">
+              <div className="grid grid-cols-3 gap-2 rounded-xl border border-slate-200/70 bg-slate-50/80 p-3 text-center sm:gap-3 dark:border-slate-800/80 dark:bg-slate-900/70">
                 <div>
-                  <p className="font-mono text-lg font-bold">
+                  <p className="font-mono text-base font-bold tabular-nums sm:text-lg">
                     {paper.completedTopics}/{paper.totalTopics}
                   </p>
-                  <p className="text-[11px] text-slate-500">Topics Done</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Topics Done</p>
                 </div>
                 <div>
-                  <p className="font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                  <p className="font-mono text-base font-bold text-emerald-600 tabular-nums sm:text-lg dark:text-emerald-400">
                     {paper.masteredTopics}
                   </p>
-                  <p className="text-[11px] text-slate-500">Mastered</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Mastered</p>
                 </div>
                 <div>
-                  <p className="font-mono text-lg font-bold text-amber-600 dark:text-amber-400">
+                  <p className="font-mono text-base font-bold text-amber-600 tabular-nums sm:text-lg dark:text-amber-400">
                     {paper.needsRevisionTopics}
                   </p>
-                  <p className="text-[11px] text-slate-500">Need Revision</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Need Revision</p>
                 </div>
               </div>
 
@@ -545,14 +560,14 @@ export function StudentDashboardPage() {
                 <div>
                   <div className="mb-1 flex justify-between font-medium">
                     <span>Syllabus Coverage</span>
-                    <span className="font-mono">{paper.syllabusCompletionPct}%</span>
+                    <span className="font-mono tabular-nums">{paper.syllabusCompletionPct}%</span>
                   </div>
                   <Progress value={paper.syllabusCompletionPct} />
                 </div>
                 <div>
                   <div className="mb-1 flex justify-between font-medium">
                     <span>Accuracy in Practice &amp; PYQs</span>
-                    <span className="font-mono">{paper.averageAccuracyPct}%</span>
+                    <span className="font-mono tabular-nums">{paper.averageAccuracyPct}%</span>
                   </div>
                   <Progress
                     value={paper.averageAccuracyPct}

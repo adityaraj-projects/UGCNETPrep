@@ -27,7 +27,7 @@ export function TopBar({ workspace, onOpenMobileDrawer }: TopBarProps) {
         <Button
           variant="outline"
           size="icon"
-          className="shrink-0 lg:hidden"
+          className="h-10 w-10 shrink-0 lg:hidden"
           onClick={onOpenMobileDrawer}
           aria-label="Open navigation drawer"
         >

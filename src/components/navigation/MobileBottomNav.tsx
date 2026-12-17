@@ -27,15 +27,26 @@ export function MobileBottomNav({ items, primaryPaths, onOpenMore }: MobileBotto
           end={item.path === '/student' || item.path === '/admin'}
           className={({ isActive }) =>
             cn(
-              'flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[11px] font-medium transition-colors',
+              'relative flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-medium transition-colors',
               isActive
-                ? 'text-indigo-600 dark:text-indigo-400'
+                ? 'bg-indigo-50/80 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
                 : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100',
             )
           }
         >
-          <NavIcon name={item.iconName} className="h-4 w-4" />
-          <span className="max-w-full truncate">{item.label.split(' ')[0]}</span>
+          {({ isActive }) => (
+            <>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'absolute top-0.5 h-0.5 w-6 rounded-full transition-opacity',
+                  isActive ? 'bg-indigo-600 opacity-100 dark:bg-indigo-400' : 'opacity-0',
+                )}
+              />
+              <NavIcon name={item.iconName} className="h-4 w-4" />
+              <span className="max-w-full truncate">{item.label.split(' ')[0]}</span>
+            </>
+          )}
         </NavLink>
       ))}
       <button

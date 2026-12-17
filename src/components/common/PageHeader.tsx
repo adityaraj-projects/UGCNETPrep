@@ -17,7 +17,7 @@ export function PageHeader({ title, description, eyebrow, actions, className }: 
         className,
       )}
     >
-      <div className="space-y-1">
+      <div className="min-w-0 space-y-1">
         {eyebrow && (
           <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
             {eyebrow}
@@ -30,7 +30,7 @@ export function PageHeader({ title, description, eyebrow, actions, className }: 
           <p className="max-w-2xl text-sm text-slate-500 dark:text-slate-400">{description}</p>
         )}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
