@@ -18,71 +18,39 @@ import { AboutPage } from './pages/public/AboutPage';
 import { ExamInfoPreviewPage } from './pages/public/ExamInfoPreviewPage';
 import { FeaturesPage } from './pages/public/FeaturesPage';
 import { LandingPage } from './pages/public/LandingPage';
+import { AdminContentManagementPage } from './pages/admin/AdminContentManagementPage';
+import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
+import { AdminExamManagementPage } from './pages/admin/AdminExamManagementPage';
+import { AdminMockBuilderPage } from './pages/admin/AdminMockBuilderPage';
+import { AdminPyqManagementPage } from './pages/admin/AdminPyqManagementPage';
+import { AdminQuestionBankPage } from './pages/admin/AdminQuestionBankPage';
 import { StudentDashboardPage } from './pages/student/StudentDashboardPage';
 import { StudentExamInfoPage } from './pages/student/StudentExamInfoPage';
+import { StudentMocksHubPage } from './pages/student/StudentMocksHubPage';
 import { StudentNotificationsPage } from './pages/student/StudentNotificationsPage';
+import { StudentPracticeAnalyticsPage } from './pages/student/StudentPracticeAnalyticsPage';
+import { StudentPracticeHubPage } from './pages/student/StudentPracticeHubPage';
 import { StudentPyqPracticePage } from './pages/student/StudentPyqPracticePage';
+import { StudentResourcesPage } from './pages/student/StudentResourcesPage';
 import { StudentSyllabusPage } from './pages/student/StudentSyllabusPage';
 
-// Route-level code splitting for heavy Student & Admin workspaces + Recharts modules
+// Route-level code splitting for interactive simulators & secondary admin modules
 const StudentMockSimulatorPage = lazy(() =>
   import('./pages/student/StudentMockSimulatorPage').then((m) => ({
     default: m.StudentMockSimulatorPage,
   })),
 );
-const StudentMocksHubPage = lazy(() =>
-  import('./pages/student/StudentMocksHubPage').then((m) => ({ default: m.StudentMocksHubPage })),
-);
 const StudentModulePage = lazy(() =>
   import('./pages/student/StudentModulePage').then((m) => ({ default: m.StudentModulePage })),
-);
-const StudentPracticeAnalyticsPage = lazy(() =>
-  import('./pages/student/StudentPracticeAnalyticsPage').then((m) => ({
-    default: m.StudentPracticeAnalyticsPage,
-  })),
-);
-const StudentPracticeHubPage = lazy(() =>
-  import('./pages/student/StudentPracticeHubPage').then((m) => ({
-    default: m.StudentPracticeHubPage,
-  })),
 );
 const StudentPracticeSessionPage = lazy(() =>
   import('./pages/student/StudentPracticeSessionPage').then((m) => ({
     default: m.StudentPracticeSessionPage,
   })),
 );
-const StudentResourcesPage = lazy(() =>
-  import('./pages/student/StudentResourcesPage').then((m) => ({ default: m.StudentResourcesPage })),
-);
 
-const AdminContentManagementPage = lazy(() =>
-  import('./pages/admin/AdminContentManagementPage').then((m) => ({
-    default: m.AdminContentManagementPage,
-  })),
-);
-const AdminDashboardPage = lazy(() =>
-  import('./pages/admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })),
-);
-const AdminExamManagementPage = lazy(() =>
-  import('./pages/admin/AdminExamManagementPage').then((m) => ({
-    default: m.AdminExamManagementPage,
-  })),
-);
-const AdminMockBuilderPage = lazy(() =>
-  import('./pages/admin/AdminMockBuilderPage').then((m) => ({ default: m.AdminMockBuilderPage })),
-);
 const AdminModulePage = lazy(() =>
   import('./pages/admin/AdminModulePage').then((m) => ({ default: m.AdminModulePage })),
-);
-const AdminPyqManagementPage = lazy(() =>
-  import('./pages/admin/AdminPyqManagementPage').then((m) => ({
-    default: m.AdminPyqManagementPage,
-  })),
-);
-const AdminQuestionBankPage = lazy(() =>
-  import('./pages/admin/AdminQuestionBankPage').then((m) => ({
-    default: m.AdminQuestionBankPage,
-  })),
 );
 const AdminSyllabusManagementPage = lazy(() =>
   import('./pages/admin/AdminSyllabusManagementPage').then((m) => ({

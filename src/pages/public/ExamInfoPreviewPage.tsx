@@ -340,10 +340,16 @@ export function ExamInfoPreviewPage() {
 
                 {/* Published Cycles */}
                 {cycles.length > 0 && (
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div
+                    className={
+                      cycles.length === 1
+                        ? 'grid grid-cols-1 gap-4'
+                        : 'grid gap-4 sm:grid-cols-2'
+                    }
+                  >
                     {cycles.map((cycle) => (
                       <Card key={cycle.id} className="hover:shadow-sm">
-                        <CardHeader className="pb-3">
+                        <CardHeader className="p-5 sm:p-6">
                           <div className="flex items-center justify-between gap-2">
                             <VerificationBadge
                               status={cycle.verification_status as VerificationStatus}
@@ -363,7 +369,13 @@ export function ExamInfoPreviewPage() {
                 )}
 
                 {/* Published Official Reference Information Records */}
-                <div className="grid gap-5 md:grid-cols-2">
+                <div
+                  className={
+                    information.length === 1
+                      ? 'grid grid-cols-1 gap-5'
+                      : 'grid gap-5 md:grid-cols-2'
+                  }
+                >
                   {information.map((record) => (
                     <Card
                       key={record.id}
@@ -726,21 +738,23 @@ export function ExamInfoPreviewPage() {
         )}
 
         {/* Governance Callout Footer */}
-        <Card className="border-indigo-200/80 bg-white/95 dark:border-indigo-900/60 dark:bg-[#0D1320]">
-          <CardContent className="flex flex-col items-start justify-between gap-4 p-6 sm:flex-row sm:items-center">
-            <div className="flex items-start gap-3">
-              <Layers className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600 dark:text-indigo-400" />
-              <div>
-                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+        <Card className="border-indigo-200/90 bg-white/95 shadow-sm dark:border-indigo-800/70 dark:bg-[#0D1320]">
+          <CardContent className="flex flex-col items-start justify-between gap-5 p-6 sm:flex-row sm:items-center sm:p-7">
+            <div className="flex items-start gap-4 sm:items-center">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-200/70 dark:bg-indigo-950/80 dark:text-indigo-400 dark:ring-indigo-800/70">
+                <Layers className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
                   Administering UGC NET 2027 updates?
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400">
                   Super Admins and Admins verify and publish official NTA notices from the Admin
                   Exam Info module.
                 </p>
               </div>
             </div>
-            <Button asChild variant="outline" className="min-h-[40px] shrink-0">
+            <Button asChild variant="outline" className="min-h-[42px] w-full shrink-0 px-5 sm:w-auto">
               <Link to="/login">Sign in to Manage</Link>
             </Button>
           </CardContent>

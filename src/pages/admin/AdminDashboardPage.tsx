@@ -9,10 +9,15 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ContentPipelineChart } from '../../components/charts/ContentPipelineChart';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+
+const ContentPipelineChart = lazy(() =>
+  import('../../components/charts/ContentPipelineChart').then((m) => ({
+    default: m.ContentPipelineChart,
+  })),
+);
 import { DemoDataNotice } from '../../components/common/DemoDataNotice';
 import { PageHeader } from '../../components/common/PageHeader';
 import { VerificationBadge } from '../../components/common/VerificationBadge';
@@ -495,7 +500,13 @@ export function AdminDashboardPage() {
             <CardDescription>Visual balance of published vs. pending review items</CardDescription>
           </CardHeader>
           <CardContent>
-            <ContentPipelineChart data={data.pipelineChart} />
+            <Suspense
+              fallback={
+                <div className="h-64 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/60" />
+              }
+            >
+              <ContentPipelineChart data={data.pipelineChart} />
+            </Suspense>
           </CardContent>
         </Card>
       </div>

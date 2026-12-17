@@ -233,86 +233,115 @@ export function EcosystemShowcases() {
 
             <div className="lg:col-span-7">
               <TiltCard maxTilt={3}>
-                <Card className="overflow-hidden border-slate-200/90 bg-white shadow-xl dark:border-slate-800 dark:bg-[#0D1320]">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-900 px-4 py-3 text-white dark:border-slate-800">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-cyan-300">
+                <Card className="overflow-hidden border-slate-200/90 bg-white shadow-xl dark:border-slate-700/80 dark:bg-[#0D1320]">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-slate-900 px-5 py-3.5 text-white dark:border-slate-800 dark:bg-slate-950">
+                    <div className="flex items-center gap-2.5">
+                      <span className="h-2 w-2 rounded-full bg-cyan-400" aria-hidden="true" />
+                      <span className="font-mono text-xs font-semibold tracking-wide text-cyan-300">
                         Illustrative Mock Interface Preview
                       </span>
                     </div>
-                    <div className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 px-2.5 py-1 font-mono text-xs text-emerald-300">
+                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-950/60 px-3 py-1 font-mono text-xs font-semibold text-emerald-300">
                       <Clock className="h-3.5 w-3.5" />
                       02:54:18
                     </div>
                   </div>
-                  <CardContent className="grid gap-5 p-5 sm:grid-cols-12">
-                    <div className="space-y-3 sm:col-span-7">
-                      <div className="flex gap-2">
+                  <CardContent className="grid gap-6 p-5 sm:grid-cols-12 sm:p-6">
+                    <div className="space-y-4 sm:col-span-7">
+                      <div className="flex flex-wrap gap-2">
                         {(['paper_1', 'paper_2'] as const).map((sec) => (
                           <button
                             key={sec}
                             type="button"
                             onClick={() => setMockSection(sec)}
                             className={cn(
-                              'min-h-[40px] cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors',
+                              'min-h-[40px] cursor-pointer rounded-xl px-4 py-2 text-xs font-semibold transition-all',
                               mockSection === sec
-                                ? 'bg-indigo-600 text-white'
-                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300',
+                                ? 'bg-indigo-600 text-white shadow-sm ring-1 ring-indigo-400/50'
+                                : 'border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-300 dark:hover:bg-slate-800',
                             )}
                           >
                             {sec === 'paper_1' ? 'Section A · Paper 1' : 'Section B · Paper 2'}
                           </button>
                         ))}
                       </div>
-                      <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-xs leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-300">
-                        <p className="mb-1.5 font-mono text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
-                          Question 03 · Assertion &amp; Reason (Preview)
+                      <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-4 text-xs leading-relaxed text-slate-700 dark:border-slate-700/70 dark:bg-[#111827] dark:text-slate-300">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-mono text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                            {mockSection === 'paper_1'
+                              ? 'Q03 · Paper 1 · Teaching Aptitude'
+                              : 'Q03 · Paper 2 · Configurable Subject'}
+                          </p>
+                          <span className="rounded bg-slate-200/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            +2 / 0 Marks
+                          </span>
+                        </div>
+                        <p className="text-sm font-medium leading-relaxed text-slate-800 dark:text-slate-100">
+                          {mockSection === 'paper_1'
+                            ? 'Assertion & Reason preview: Practice multi-statement reasoning items under authentic NTA paper navigation.'
+                            : 'Subject specialization preview: Switch freely between Paper 1 aptitude and your configured Paper 2 section.'}
                         </p>
-                        <p>
-                          Illustrative NTA-style prompt canvas displaying question metadata, mark
-                          allocation, and distraction-free option selectors.
-                        </p>
+                        <div className="grid grid-cols-2 gap-2 pt-1">
+                          {['Option (A)', 'Option (B)', 'Option (C)', 'Option (D)'].map(
+                            (opt, idx) => (
+                              <div
+                                key={opt}
+                                className={cn(
+                                  'rounded-lg border px-2.5 py-1.5 font-mono text-[11px]',
+                                  idx === 1
+                                    ? 'border-indigo-400 bg-indigo-50 text-indigo-800 dark:border-indigo-500/70 dark:bg-indigo-950/60 dark:text-indigo-200'
+                                    : 'border-slate-200 bg-white text-slate-500 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-400',
+                                )}
+                              >
+                                {opt}
+                              </div>
+                            ),
+                          )}
+                        </div>
                       </div>
                     </div>
 
-                    <div className="space-y-3 sm:col-span-5">
-                      <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                        5-State Question Palette
-                      </p>
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {MOCK_PALETTE_PREVIEW.map((q) => (
-                          <span
-                            key={q.num}
-                            className={cn(
-                              'flex h-8 items-center justify-center rounded-lg font-mono text-xs font-semibold',
-                              q.state === 'answered' &&
-                                'bg-emerald-600 text-white',
-                              q.state === 'not_answered' &&
-                                'bg-rose-500 text-white',
-                              q.state === 'marked' &&
-                                'bg-violet-600 text-white',
-                              q.state === 'marked_answered' &&
-                                'bg-indigo-600 text-white ring-2 ring-emerald-400',
-                              q.state === 'not_visited' &&
-                                'border border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
-                            )}
-                          >
-                            {q.num}
-                          </span>
-                        ))}
+                    <div className="flex flex-col justify-between space-y-4 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 sm:col-span-5 dark:border-slate-800 dark:bg-slate-900/60">
+                      <div className="space-y-3">
+                        <p className="text-xs font-semibold tracking-wide text-slate-800 dark:text-slate-200">
+                          5-State Question Palette
+                        </p>
+                        <div className="grid grid-cols-5 gap-2">
+                          {MOCK_PALETTE_PREVIEW.map((q) => (
+                            <span
+                              key={q.num}
+                              className={cn(
+                                'flex h-9 items-center justify-center rounded-lg font-mono text-xs font-semibold',
+                                q.state === 'answered' && 'bg-emerald-600 text-white',
+                                q.state === 'not_answered' && 'bg-rose-500 text-white',
+                                q.state === 'marked' && 'bg-violet-600 text-white',
+                                q.state === 'marked_answered' &&
+                                  'bg-indigo-600 text-white ring-2 ring-emerald-400',
+                                q.state === 'not_visited' &&
+                                  'border border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
+                              )}
+                            >
+                              {q.num}
+                            </span>
+                          ))}
+                        </div>
                       </div>
-                      <div className="grid grid-cols-2 gap-1.5 text-[10px] text-slate-500 dark:text-slate-400">
-                        <span className="inline-flex items-center gap-1">
-                          <span className="h-2 w-2 rounded-full bg-emerald-600" /> Answered
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-2 border-t border-slate-200/80 pt-3 text-[11px] text-slate-600 dark:border-slate-800 dark:text-slate-300">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-600" />
+                          Answered
                         </span>
-                        <span className="inline-flex items-center gap-1">
-                          <span className="h-2 w-2 rounded-full bg-rose-500" /> Not Answered
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500" />
+                          Not Answered
                         </span>
-                        <span className="inline-flex items-center gap-1">
-                          <span className="h-2 w-2 rounded-full bg-violet-600" /> Marked Review
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-violet-600" />
+                          Marked Review
                         </span>
-                        <span className="inline-flex items-center gap-1">
-                          <span className="h-2 w-2 rounded-full bg-slate-300 dark:bg-slate-700" /> Not Visited
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-slate-400 dark:bg-slate-600" />
+                          Not Visited
                         </span>
                       </div>
                     </div>
