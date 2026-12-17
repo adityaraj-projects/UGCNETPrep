@@ -746,7 +746,7 @@ export function AdminQuestionBankPage() {
                   </select>
                 </div>
                 <div className="flex items-end gap-2">
-                  <label className="flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs hover:bg-slate-50 dark:border-slate-700">
+                  <label className="flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
                     <Upload className="h-3.5 w-3.5" />
                     File
                     <input

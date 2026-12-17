@@ -546,10 +546,10 @@ export function StudentPracticeHubPage() {
                     key={p.id}
                     type="button"
                     onClick={() => setPaperId(p.id)}
-                    className={`rounded-lg border p-4 text-left transition-colors ${
+                    className={`cursor-pointer rounded-xl border p-4 text-left transition-all ${
                       effectivePaperId === p.id
-                        ? 'border-indigo-600 bg-indigo-50/70 dark:border-indigo-400 dark:bg-indigo-950/30'
-                        : 'border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50'
+                        ? 'border-indigo-600 bg-indigo-50/80 dark:border-indigo-400 dark:bg-indigo-950/30'
+                        : 'border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50/45 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-700 dark:hover:bg-slate-800/50'
                     }`}
                   >
                     <p className="text-sm font-semibold text-slate-900 dark:text-white">{p.title}</p>

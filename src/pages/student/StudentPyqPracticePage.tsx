@@ -463,10 +463,10 @@ export function StudentPyqPracticePage() {
                                     qType === 'multiple_correct',
                                   )
                                 }
-                                className={`flex w-full items-center gap-3 rounded-lg border px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
+                                className={`flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
                                   selected
                                     ? 'border-indigo-500 bg-indigo-50 text-indigo-900 dark:border-indigo-400 dark:bg-indigo-950/50 dark:text-indigo-100'
-                                    : 'border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-900/50'
+                                    : 'border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50/45 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-indigo-700 dark:hover:bg-slate-900/50'
                                 }`}
                               >
                                 <span className="font-mono text-xs font-semibold">

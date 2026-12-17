@@ -37,7 +37,7 @@ export function LandingPage() {
       <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
         <SectionReveal>
           <div className="grid gap-6 lg:grid-cols-2">
-            <Card className="overflow-hidden border-slate-200 hover:shadow-md dark:border-slate-800">
+            <Card className="overflow-hidden border-slate-200 transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md dark:border-slate-800 dark:hover:border-blue-800/80">
               <div aria-hidden="true" className="h-1 w-full bg-blue-500" />
               <CardHeader>
                 <Badge variant="blue" className="w-fit">
@@ -63,7 +63,7 @@ export function LandingPage() {
               </CardContent>
             </Card>
 
-            <Card className="overflow-hidden border-slate-200 hover:shadow-md dark:border-slate-800">
+            <Card className="overflow-hidden border-slate-200 transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md dark:border-slate-800 dark:hover:border-indigo-800/80">
               <div aria-hidden="true" className="h-1 w-full bg-indigo-600 dark:bg-indigo-500" />
               <CardHeader>
                 <Badge variant="indigo" className="w-fit">
@@ -92,7 +92,7 @@ export function LandingPage() {
           </div>
 
           {/* Official Criteria Quick Strip */}
-          <div className="mt-6 flex flex-col items-start justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-5 py-4 text-sm shadow-xs sm:flex-row sm:items-center dark:border-slate-800 dark:bg-[#111827]">
+          <div className="mt-6 flex flex-col items-start justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-5 py-4 text-sm shadow-xs transition-colors hover:border-indigo-300 hover:bg-indigo-50/25 sm:flex-row sm:items-center dark:border-slate-800 dark:bg-[#111827] dark:hover:border-indigo-800">
             <div className="flex items-start gap-3 sm:items-center">
               <BarChart3 className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600 sm:mt-0 dark:text-indigo-400" />
               <span className="text-slate-700 dark:text-slate-300">

@@ -136,7 +136,7 @@ export function HeroCommandCenter({ onLaunchDemo }: HeroCommandCenterProps) {
               <button
                 type="button"
                 onClick={() => onLaunchDemo('super_admin')}
-                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-indigo-600 transition-colors hover:bg-indigo-50/80 hover:underline dark:text-indigo-400 dark:hover:bg-indigo-950/60"
+                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-indigo-600 transition-colors hover:bg-indigo-50/90 hover:text-indigo-700 hover:underline dark:text-indigo-400 dark:hover:bg-indigo-950/60"
               >
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 Preview Admin Console →
@@ -266,7 +266,7 @@ export function HeroCommandCenter({ onLaunchDemo }: HeroCommandCenterProps) {
                           'flex min-h-[42px] cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-medium transition-all duration-150',
                           isActive
                             ? 'border-indigo-400 bg-indigo-50/90 text-indigo-950 shadow-2xs dark:border-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-100'
-                            : 'border-slate-200/80 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#111827] dark:text-slate-300 dark:hover:border-slate-700',
+                            : 'border-slate-200/90 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/55 hover:text-indigo-950 dark:border-slate-800 dark:bg-[#111827] dark:text-slate-300 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/30',
                         )}
                       >
                         <span className="line-clamp-2 leading-snug">{item.question}</span>

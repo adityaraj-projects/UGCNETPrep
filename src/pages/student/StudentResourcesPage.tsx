@@ -432,7 +432,7 @@ export function StudentResourcesPage() {
                             })
                           }
                           aria-label="Toggle material bookmark"
-                          className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-slate-800 dark:hover:text-indigo-300 cursor-pointer"
                         >
                           {isBookmarked ? (
                             <BookmarkCheck className="h-4 w-4 text-indigo-600" />
@@ -484,7 +484,7 @@ export function StudentResourcesPage() {
                     key={vid.id}
                     type="button"
                     onClick={() => handleOpenVideo(vid)}
-                    className="rounded-lg border border-slate-200/80 p-3 text-left hover:border-indigo-300 dark:border-slate-800 cursor-pointer"
+                    className="rounded-xl border border-slate-200/80 p-3 text-left transition-all hover:border-indigo-300 hover:bg-indigo-50/45 hover:shadow-xs dark:border-slate-800 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/30 cursor-pointer"
                   >
                     <Badge variant="indigo" className="mb-1.5">Seq #{vid.lecture_sequence}</Badge>
                     <p className="text-sm font-semibold">{vid.title}</p>

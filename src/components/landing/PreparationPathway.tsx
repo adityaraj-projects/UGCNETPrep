@@ -138,7 +138,7 @@ export function PreparationPathway() {
                     'group relative flex cursor-pointer flex-col justify-between rounded-2xl border p-4 text-left transition-all duration-200',
                     isSelected
                       ? 'border-indigo-400 bg-white shadow-lg shadow-indigo-500/10 ring-1 ring-indigo-300/60 dark:border-indigo-600 dark:bg-[#111827] dark:ring-indigo-700/50'
-                      : 'border-slate-200/90 bg-white/80 hover:-translate-y-0.5 hover:border-indigo-200 hover:bg-white hover:shadow-sm dark:border-slate-800 dark:bg-[#0D1320] dark:hover:border-indigo-800/80',
+                      : 'border-slate-200/90 bg-white hover:-translate-y-0.5 hover:border-indigo-300 hover:bg-indigo-50/40 hover:shadow-md dark:border-slate-800 dark:bg-[#0D1320] dark:hover:border-indigo-800/80 dark:hover:bg-indigo-950/20',
                   )}
                 >
                   <div>

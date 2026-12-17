@@ -87,7 +87,7 @@ export function EcosystemShowcases() {
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">
-            <Card className="overflow-hidden hover:shadow-md">
+            <Card className="overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md dark:hover:border-blue-800/80">
               <div aria-hidden="true" className="h-1 w-full bg-blue-500" />
               <CardHeader>
                 <div className="flex items-center justify-between gap-2">
@@ -111,7 +111,7 @@ export function EcosystemShowcases() {
               </CardContent>
             </Card>
 
-            <Card className="overflow-hidden hover:shadow-md">
+            <Card className="overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md dark:hover:border-indigo-800/80">
               <div aria-hidden="true" className="h-1 w-full bg-indigo-600 dark:bg-indigo-500" />
               <CardHeader>
                 <div className="flex items-center justify-between gap-2">
@@ -166,10 +166,10 @@ export function EcosystemShowcases() {
                     onClick={() => setActiveFlowIdx(idx)}
                     aria-pressed={isActive}
                     className={cn(
-                      'flex cursor-pointer flex-col justify-between rounded-2xl border p-4 text-left transition-all',
+                      'flex cursor-pointer flex-col justify-between rounded-2xl border p-4 text-left transition-all duration-150',
                       isActive
-                        ? 'border-cyan-500 bg-cyan-50/40 shadow-sm dark:border-cyan-500/70 dark:bg-cyan-950/30'
-                        : 'border-slate-200/90 bg-slate-50/60 hover:border-slate-300 dark:border-slate-800 dark:bg-[#111827]',
+                        ? 'border-cyan-500 bg-cyan-50/70 shadow-sm dark:border-cyan-500/70 dark:bg-cyan-950/30'
+                        : 'border-slate-200/90 bg-white hover:-translate-y-0.5 hover:border-cyan-300 hover:bg-cyan-50/35 hover:shadow-sm dark:border-slate-800 dark:bg-[#111827] dark:hover:border-cyan-700/70',
                     )}
                   >
                     <div>
@@ -215,7 +215,7 @@ export function EcosystemShowcases() {
                   return (
                     <div
                       key={metric.label}
-                      className="flex items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white px-3 py-2.5 font-medium text-slate-800 dark:border-slate-800 dark:bg-[#111827] dark:text-slate-200"
+                      className="flex items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white px-3 py-2.5 font-medium text-slate-800 transition-colors hover:border-indigo-300 hover:bg-indigo-50/40 dark:border-slate-800 dark:bg-[#111827] dark:text-slate-200 dark:hover:border-indigo-800"
                     >
                       <Icon className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                       <span>{metric.label}</span>
@@ -258,7 +258,7 @@ export function EcosystemShowcases() {
                               'min-h-[40px] cursor-pointer rounded-xl px-4 py-2 text-xs font-semibold transition-all',
                               mockSection === sec
                                 ? 'bg-indigo-600 text-white shadow-sm ring-1 ring-indigo-400/50'
-                                : 'border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-300 dark:hover:bg-slate-800',
+                                : 'border border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/75 hover:text-indigo-700 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-300 dark:hover:bg-slate-800',
                             )}
                           >
                             {sec === 'paper_1' ? 'Section A · Paper 1' : 'Section B · Paper 2'}

@@ -158,7 +158,7 @@ export function FeaturesPage() {
                     'relative min-h-[42px] cursor-pointer whitespace-nowrap rounded-xl px-4 py-2 text-sm font-medium transition-colors',
                     isSelected
                       ? 'text-white'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800',
+                      : 'text-slate-600 hover:bg-indigo-50/85 hover:text-indigo-700 dark:text-slate-300 dark:hover:bg-slate-800/75 dark:hover:text-slate-100',
                   )}
                 >
                   {isSelected && (
@@ -183,7 +183,7 @@ export function FeaturesPage() {
                 <Card
                   key={feature.id}
                   className={cn(
-                    'flex flex-col justify-between hover:border-indigo-300/80 hover:shadow-md dark:hover:border-indigo-700/80',
+                    'group flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md dark:hover:border-indigo-700/80',
                     feature.featured &&
                       selectedDomain === 'all' &&
                       'border-indigo-200/90 bg-gradient-to-br from-white to-indigo-50/40 dark:border-indigo-900/70 dark:from-[#111827] dark:to-indigo-950/25',

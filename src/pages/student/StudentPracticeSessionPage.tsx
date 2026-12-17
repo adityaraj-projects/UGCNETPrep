@@ -1017,7 +1017,7 @@ export function StudentPracticeSessionPage() {
                 const dbRow = dbAnswerMap.get(q.id);
 
                 let paletteClass =
-                  'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200';
+                  'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800';
                 if (isSubmitted && dbRow?.is_answered) {
                   paletteClass = dbRow.is_correct
                     ? 'border-emerald-500 bg-emerald-500 text-white'

@@ -890,7 +890,7 @@ export function StudentDashboardPage() {
             {dailyTargets.map((item) => (
               <div
                 key={item.id}
-                className="flex items-start gap-3 rounded-lg border border-slate-200/80 p-3 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-900/50"
+                className="flex items-start gap-3 rounded-xl border border-slate-200/80 p-3 transition-colors hover:border-indigo-200 hover:bg-indigo-50/45 dark:border-slate-800 dark:hover:border-indigo-800 dark:hover:bg-slate-900/50"
               >
                 <input
                   type="checkbox"
@@ -942,7 +942,7 @@ export function StudentDashboardPage() {
               <Link
                 key={item.id}
                 to={item.route}
-                className="block rounded-lg border border-slate-200/80 p-3 transition-colors hover:border-indigo-300 hover:bg-slate-50 dark:border-slate-800 dark:hover:border-indigo-800 dark:hover:bg-slate-900/50"
+                className="block rounded-xl border border-slate-200/80 p-3 transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 dark:border-slate-800 dark:hover:border-indigo-800 dark:hover:bg-slate-900/50"
               >
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                   <span className="font-medium text-indigo-600 dark:text-indigo-400">

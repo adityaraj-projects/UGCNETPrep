@@ -461,7 +461,7 @@ export function AdminDashboardPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                   {filteredPipeline.map((row) => (
-                    <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40">
+                    <tr key={row.id} className="transition-colors hover:bg-indigo-50/40 dark:hover:bg-slate-900/40">
                       <td className="py-3 font-medium text-slate-900 dark:text-slate-100">
                         {row.moduleName}
                       </td>
@@ -526,7 +526,7 @@ export function AdminDashboardPage() {
               <Link
                 key={action.id}
                 to={action.route}
-                className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/80 p-3 transition-colors hover:border-indigo-300 hover:bg-slate-50 dark:border-slate-800 dark:hover:border-indigo-800 dark:hover:bg-slate-900/50"
+                className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 p-3 transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 dark:border-slate-800 dark:hover:border-indigo-800 dark:hover:bg-slate-900/50"
               >
                 <div>
                   <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">

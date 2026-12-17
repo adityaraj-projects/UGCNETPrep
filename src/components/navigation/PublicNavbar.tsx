@@ -91,7 +91,7 @@ export function PublicNavbar({ onOpenGuide }: { onOpenGuide?: () => void }) {
                   'relative rounded-lg px-3 py-2 text-sm font-medium transition-colors',
                   isActive
                     ? 'text-indigo-700 dark:text-indigo-300'
-                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-slate-100',
+                    : 'text-slate-600 hover:bg-indigo-50/80 hover:text-indigo-700 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-slate-100',
                 )
               }
             >
@@ -120,8 +120,8 @@ export function PublicNavbar({ onOpenGuide }: { onOpenGuide?: () => void }) {
               className={cn(
                 'inline-flex cursor-pointer items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
                 prepMenuOpen
-                  ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
-                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-slate-100',
+                  ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/80 dark:bg-slate-800 dark:text-white dark:ring-slate-700'
+                  : 'text-slate-600 hover:bg-indigo-50/80 hover:text-indigo-700 dark:text-slate-300 dark:hover:bg-slate-800/70 dark:hover:text-slate-100',
               )}
             >
               <span>Preparation</span>
@@ -158,7 +158,7 @@ export function PublicNavbar({ onOpenGuide }: { onOpenGuide?: () => void }) {
                         to={entry.path}
                         role="menuitem"
                         onClick={() => setPrepMenuOpen(false)}
-                        className="group flex items-start gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/70"
+                        className="group flex items-start gap-3 rounded-xl border border-transparent px-2.5 py-2 transition-all hover:border-indigo-200/70 hover:bg-indigo-50/60 dark:hover:border-indigo-900/60 dark:hover:bg-slate-800/70"
                       >
                         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 transition-colors group-hover:bg-indigo-600 group-hover:text-white dark:bg-indigo-950/70 dark:text-indigo-400">
                           <NavIcon name={entry.iconName} className="h-4 w-4" />
@@ -296,7 +296,7 @@ export function PublicNavbar({ onOpenGuide }: { onOpenGuide?: () => void }) {
                         'flex min-h-[44px] items-center rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors',
                         isActive
                           ? 'bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70 dark:bg-indigo-950/70 dark:text-indigo-300 dark:ring-indigo-800/70'
-                          : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800',
+                          : 'text-slate-700 hover:bg-indigo-50/70 hover:text-indigo-700 dark:text-slate-200 dark:hover:bg-slate-800',
                       )
                     }
                   >
@@ -314,7 +314,7 @@ export function PublicNavbar({ onOpenGuide }: { onOpenGuide?: () => void }) {
                     key={entry.path + entry.label}
                     to={entry.path}
                     onClick={() => setMobileOpen(false)}
-                    className="flex min-h-[44px] items-center gap-2.5 rounded-xl border border-slate-200/70 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:text-slate-200 dark:hover:bg-slate-800/60"
+                    className="flex min-h-[44px] items-center gap-2.5 rounded-xl border border-slate-200/80 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-700 dark:border-slate-800 dark:text-slate-200 dark:hover:border-indigo-800 dark:hover:bg-slate-800/60"
                   >
                     <NavIcon name={entry.iconName} className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
                     <span className="truncate">{entry.label}</span>

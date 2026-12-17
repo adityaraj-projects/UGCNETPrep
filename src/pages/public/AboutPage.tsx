@@ -26,7 +26,7 @@ export function AboutPage() {
 
         <SectionReveal>
           <div className="grid gap-6 md:grid-cols-2">
-            <Card className="overflow-hidden hover:shadow-md">
+            <Card className="overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md dark:hover:border-indigo-800">
               <div aria-hidden="true" className="h-1 w-full bg-indigo-600 dark:bg-indigo-500" />
               <CardHeader>
                 <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
@@ -48,7 +48,7 @@ export function AboutPage() {
               </CardContent>
             </Card>
 
-            <Card className="overflow-hidden hover:shadow-md">
+            <Card className="overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-md dark:hover:border-cyan-800">
               <div aria-hidden="true" className="h-1 w-full bg-cyan-500" />
               <CardHeader>
                 <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700 dark:bg-cyan-950/70 dark:text-cyan-400">
@@ -133,7 +133,7 @@ export function AboutPage() {
               ].map((item) => (
                 <div
                   key={item.phase}
-                  className="flex items-start gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 dark:border-slate-800 dark:bg-slate-900/40"
+                  className="flex items-start gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 transition-colors hover:border-indigo-300/80 hover:bg-indigo-50/35 dark:border-slate-800 dark:bg-slate-900/40 dark:hover:border-indigo-800"
                 >
                   <CheckCircle2
                     className={

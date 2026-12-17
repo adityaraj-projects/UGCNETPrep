@@ -258,7 +258,7 @@ export function PracticeQuestionCard({
                     'flex w-full items-start gap-3 rounded-lg border p-3.5 text-left text-sm transition-colors',
                     isSelected
                       ? 'border-indigo-600 bg-indigo-50/70 text-slate-900 dark:border-indigo-400 dark:bg-indigo-950/40 dark:text-slate-100'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-700',
+                      : 'cursor-pointer border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/30',
                     isRevealed && isExpected && 'border-emerald-500 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/30',
                     isRevealed && isSelected && !isExpected && 'border-rose-500 bg-rose-50/70 dark:border-rose-500 dark:bg-rose-950/30',
                   )}
@@ -300,7 +300,7 @@ export function PracticeQuestionCard({
                     'flex w-full items-start gap-3 rounded-lg border p-3.5 text-left text-sm transition-colors',
                     isSelected
                       ? 'border-indigo-600 bg-indigo-50/70 text-slate-900 dark:border-indigo-400 dark:bg-indigo-950/40 dark:text-slate-100'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-700',
+                      : 'cursor-pointer border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-indigo-700 dark:hover:bg-indigo-950/30',
                     isRevealed && isExpected && 'border-emerald-500 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/30',
                   )}
                 >
@@ -613,7 +613,7 @@ export function PracticeQuestionCard({
                       <Link
                         key={m.id}
                         to="/student/resources"
-                        className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
+                        className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200 transition-colors hover:bg-indigo-50 hover:text-indigo-700 hover:ring-indigo-300 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
                       >
                         <BookOpen className="h-3 w-3 text-indigo-500" />
                         {m.title}
@@ -623,7 +623,7 @@ export function PracticeQuestionCard({
                       <Link
                         key={v.id}
                         to="/student/resources"
-                        className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
+                        className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200 transition-colors hover:bg-indigo-50 hover:text-indigo-700 hover:ring-indigo-300 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
                       >
                         <Video className="h-3 w-3 text-rose-500" />
                         {v.title}
@@ -632,7 +632,7 @@ export function PracticeQuestionCard({
                     {relatedContext.pyqCount > 0 && (
                       <Link
                         to="/student/practice"
-                        className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700"
+                        className="inline-flex items-center gap-1 rounded bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200 transition-colors hover:bg-indigo-50 hover:text-indigo-700 hover:ring-indigo-300 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800"
                       >
                         {relatedContext.pyqCount} Related PYQs
                       </Link>

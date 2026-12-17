@@ -1016,7 +1016,7 @@ export function AdminMockBuilderPage() {
                     return (
                       <label
                         key={row.question.id}
-                        className="flex cursor-pointer items-start gap-2 rounded p-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-900"
+                        className="flex cursor-pointer items-start gap-2 rounded-lg p-2 text-xs transition-colors hover:bg-indigo-50/60 dark:hover:bg-slate-900"
                       >
                         <input
                           type="checkbox"

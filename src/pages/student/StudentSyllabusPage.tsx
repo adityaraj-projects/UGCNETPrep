@@ -709,7 +709,7 @@ export function StudentSyllabusPage() {
                                 [unit.id]: !isUnitExpanded,
                               }))
                             }
-                            className="flex w-full items-center justify-between gap-3 p-3.5 text-left hover:bg-slate-50/80 dark:hover:bg-slate-900/40 cursor-pointer"
+                            className="flex w-full items-center justify-between gap-3 rounded-xl p-3.5 text-left transition-colors hover:bg-indigo-50/45 dark:hover:bg-slate-900/40 cursor-pointer"
                           >
                             <div className="flex items-center gap-2">
                               {isUnitExpanded ? (
@@ -772,7 +772,7 @@ export function StudentSyllabusPage() {
                                                   }))
                                                 }
                                                 aria-label={`Toggle subtopics for ${topic.title}`}
-                                                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
+                                                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-indigo-100/80 hover:text-indigo-700 dark:hover:bg-slate-800 dark:hover:text-indigo-300"
                                               >
                                                 {isTopicExpanded ? (
                                                   <ChevronDown className="h-3.5 w-3.5" />

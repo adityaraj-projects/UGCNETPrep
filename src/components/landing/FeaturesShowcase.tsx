@@ -78,10 +78,10 @@ export function FeaturesShowcase() {
             </TiltCard>
 
             {/* Card 2 */}
-            <Card className="group hover:border-amber-200 hover:shadow-md dark:hover:border-amber-800/70">
+            <Card className="group transition-all duration-200 hover:-translate-y-0.5 hover:border-amber-300 hover:shadow-md dark:hover:border-amber-800/70">
               <CardHeader>
                 <div className="mb-2 flex items-center justify-between">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600 ring-1 ring-amber-200/70 dark:bg-amber-950/60 dark:text-amber-400 dark:ring-amber-900/70">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600 ring-1 ring-amber-200/70 transition-colors group-hover:bg-amber-500 group-hover:text-white dark:bg-amber-950/60 dark:text-amber-400 dark:ring-amber-900/70 dark:group-hover:bg-amber-600 dark:group-hover:text-white">
                     <FileCheck2 className="h-5 w-5" />
                   </div>
                   <Badge variant="amber">NTA Guarded</Badge>
@@ -97,10 +97,10 @@ export function FeaturesShowcase() {
             </Card>
 
             {/* Card 3 */}
-            <Card className="group hover:border-indigo-200 hover:shadow-md dark:hover:border-indigo-800/70">
+            <Card className="group transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md dark:hover:border-indigo-800/70">
               <CardHeader>
                 <div className="mb-2 flex items-center justify-between">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-200/70 dark:bg-indigo-950/60 dark:text-indigo-400 dark:ring-indigo-900/70">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-200/70 transition-colors group-hover:bg-indigo-600 group-hover:text-white dark:bg-indigo-950/60 dark:text-indigo-400 dark:ring-indigo-900/70 dark:group-hover:bg-indigo-600 dark:group-hover:text-white">
                     <BookOpen className="h-5 w-5" />
                   </div>
                   <Badge variant="violet">7 Formats</Badge>
@@ -150,10 +150,10 @@ export function FeaturesShowcase() {
             </TiltCard>
 
             {/* Card 5 */}
-            <Card className="group hover:border-indigo-200 hover:shadow-md dark:hover:border-indigo-800/70">
+            <Card className="group transition-all duration-200 hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md dark:hover:border-indigo-800/70">
               <CardHeader>
                 <div className="mb-2 flex items-center justify-between">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-200/70 dark:bg-blue-950/60 dark:text-blue-400 dark:ring-blue-900/70">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-200/70 transition-colors group-hover:bg-blue-600 group-hover:text-white dark:bg-blue-950/60 dark:text-blue-400 dark:ring-blue-900/70 dark:group-hover:bg-blue-600 dark:group-hover:text-white">
                     <Library className="h-5 w-5" />
                   </div>
                   <Badge variant="blue">Phase 4</Badge>
@@ -169,10 +169,10 @@ export function FeaturesShowcase() {
             </Card>
 
             {/* Card 6 */}
-            <Card className="group hover:border-emerald-200 hover:shadow-md dark:hover:border-emerald-800/70">
+            <Card className="group transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300 hover:shadow-md dark:hover:border-emerald-800/70">
               <CardHeader>
                 <div className="mb-2 flex items-center justify-between">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200/70 dark:bg-emerald-950/60 dark:text-emerald-400 dark:ring-emerald-900/70">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200/70 transition-colors group-hover:bg-emerald-600 group-hover:text-white dark:bg-emerald-950/60 dark:text-emerald-400 dark:ring-emerald-900/70 dark:group-hover:bg-emerald-600 dark:group-hover:text-white">
                     <CalendarCheck className="h-5 w-5" />
                   </div>
                   <Badge variant="emerald">Planning</Badge>
@@ -188,10 +188,10 @@ export function FeaturesShowcase() {
             </Card>
 
             {/* Card 7 */}
-            <Card className="group hover:border-violet-200 hover:shadow-md dark:hover:border-violet-800/70">
+            <Card className="group transition-all duration-200 hover:-translate-y-0.5 hover:border-violet-300 hover:shadow-md dark:hover:border-violet-800/70">
               <CardHeader>
                 <div className="mb-2 flex items-center justify-between">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-violet-600 ring-1 ring-violet-200/70 dark:bg-violet-950/60 dark:text-violet-400 dark:ring-violet-900/70">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50 text-violet-600 ring-1 ring-violet-200/70 transition-colors group-hover:bg-violet-600 group-hover:text-white dark:bg-violet-950/60 dark:text-violet-400 dark:ring-violet-900/70 dark:group-hover:bg-violet-600 dark:group-hover:text-white">
                     <RotateCcw className="h-5 w-5" />
                   </div>
                   <Badge variant="violet">Analytics</Badge>

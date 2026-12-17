@@ -273,7 +273,7 @@ export function OnboardingWalkthrough({
                 variant="ghost"
                 size="sm"
                 onClick={handleCloseAndRemember}
-                className="h-8 min-h-[34px] px-2.5 text-xs text-slate-500 hover:text-slate-900 dark:text-slate-400"
+                className="h-8 min-h-[34px] px-2.5 text-xs text-slate-600 hover:bg-indigo-50/80 hover:text-indigo-700 dark:text-slate-400 dark:hover:text-slate-200"
               >
                 Skip Tour
               </Button>
@@ -281,7 +281,7 @@ export function OnboardingWalkthrough({
                 type="button"
                 onClick={handleCloseAndRemember}
                 aria-label="Close walkthrough guide"
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
               >
                 <X className="h-4 w-4" />
               </button>
