@@ -285,7 +285,7 @@ export function StudentPracticeAnalyticsPage() {
 
       {/* Breakdown Tabs */}
       <Tabs defaultValue="topics" className="space-y-4">
-        <TabsList className="flex h-auto flex-wrap justify-start gap-1">
+        <TabsList className="flex h-auto w-full justify-start gap-1.5 sm:w-auto sm:flex-wrap">
           <TabsTrigger value="topics">Topics &amp; Units</TabsTrigger>
           <TabsTrigger value="dimensions">Paper, Difficulty &amp; Formats</TabsTrigger>
           <TabsTrigger value="recommendations">Rule-Based Recommendations</TabsTrigger>

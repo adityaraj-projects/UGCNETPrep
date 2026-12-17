@@ -87,7 +87,8 @@ export function EcosystemShowcases() {
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">
-            <Card className="border-t-2 border-t-blue-500 hover:shadow-md dark:border-t-blue-500">
+            <Card className="overflow-hidden hover:shadow-md">
+              <div aria-hidden="true" className="h-1 w-full bg-blue-500" />
               <CardHeader>
                 <div className="flex items-center justify-between gap-2">
                   <Badge variant="blue">Paper 1 · General Aptitude</Badge>
@@ -110,7 +111,8 @@ export function EcosystemShowcases() {
               </CardContent>
             </Card>
 
-            <Card className="border-t-2 border-t-indigo-600 hover:shadow-md dark:border-t-indigo-500">
+            <Card className="overflow-hidden hover:shadow-md">
+              <div aria-hidden="true" className="h-1 w-full bg-indigo-600 dark:bg-indigo-500" />
               <CardHeader>
                 <div className="flex items-center justify-between gap-2">
                   <Badge variant="indigo">Paper 2 · Subject Configurable</Badge>
@@ -252,7 +254,7 @@ export function EcosystemShowcases() {
                             type="button"
                             onClick={() => setMockSection(sec)}
                             className={cn(
-                              'cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+                              'min-h-[40px] cursor-pointer rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors',
                               mockSection === sec
                                 ? 'bg-indigo-600 text-white'
                                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300',

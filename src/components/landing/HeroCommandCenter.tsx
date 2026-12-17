@@ -131,12 +131,12 @@ export function HeroCommandCenter({ onLaunchDemo }: HeroCommandCenterProps) {
               </Button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span>Inspecting curriculum governance?</span>
               <button
                 type="button"
                 onClick={() => onLaunchDemo('super_admin')}
-                className="inline-flex cursor-pointer items-center gap-1 font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 font-semibold text-indigo-600 transition-colors hover:bg-indigo-50/80 hover:underline dark:text-indigo-400 dark:hover:bg-indigo-950/60"
               >
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 Preview Admin Console →

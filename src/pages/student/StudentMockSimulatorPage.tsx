@@ -996,10 +996,11 @@ export function StudentMockSimulatorPage() {
             );
           })()}
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <Button
               type="button"
               variant="outline"
+              className="min-h-[42px]"
               disabled={
                 currentIndex === 0 ||
                 Boolean(allPaletteItems[currentIndex - 1]?.disabled)
@@ -1027,6 +1028,7 @@ export function StudentMockSimulatorPage() {
             <Button
               type="button"
               variant="outline"
+              className="min-h-[42px]"
               disabled={currentIndex >= questions.length - 1}
               onClick={() => navigateToQuestion(currentIndex + 1)}
             >
@@ -1108,11 +1110,12 @@ export function StudentMockSimulatorPage() {
             </table>
           </div>
 
-          <div className="flex justify-end gap-2 pt-3">
-            <Button variant="outline" onClick={() => setSubmitSummaryOpen(false)}>
+          <div className="flex flex-col-reverse gap-2 pt-3 sm:flex-row sm:justify-end">
+            <Button variant="outline" className="min-h-[42px] w-full sm:w-auto" onClick={() => setSubmitSummaryOpen(false)}>
               Back to Exam
             </Button>
             <Button
+              className="min-h-[42px] w-full sm:w-auto"
               disabled={submitMutation.isPending}
               onClick={() => submitMutation.mutate(false)}
             >

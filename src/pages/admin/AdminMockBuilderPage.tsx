@@ -500,7 +500,7 @@ export function AdminMockBuilderPage() {
               setPage(1);
             }}
             placeholder="Search mock exams..."
-            className="h-9 pl-8 text-xs"
+            className="min-h-[40px] pl-8 text-xs sm:h-9 sm:min-h-[36px]"
           />
         </div>
         <select
@@ -510,7 +510,7 @@ export function AdminMockBuilderPage() {
             setModeFilter(e.target.value);
             setPage(1);
           }}
-          className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+          className="min-h-[40px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs sm:h-9 sm:min-h-[36px] dark:border-slate-700 dark:bg-slate-900"
         >
           <option value="all">All Modes</option>
           {MOCK_MODES.map((m) => (
@@ -526,7 +526,7 @@ export function AdminMockBuilderPage() {
             setStatusFilter(e.target.value);
             setPage(1);
           }}
-          className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+          className="min-h-[40px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs sm:h-9 sm:min-h-[36px] dark:border-slate-700 dark:bg-slate-900"
         >
           <option value="all">All Statuses</option>
           <option value="draft">Draft</option>

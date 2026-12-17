@@ -48,7 +48,7 @@ export function NtaQuestionPalette({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid grid-cols-5 gap-2">
+        <div className="grid grid-cols-5 gap-2.5 sm:gap-2">
           {items.map((item) => {
             const state = deriveNtaQuestionState(item);
             let cls = STATE_CLASSES[state];
@@ -71,7 +71,7 @@ export function NtaQuestionPalette({
                 onClick={() => onSelectQuestion(item.globalIndex)}
                 aria-label={`Question ${item.displayNumber} (${state.replace(/_/g, ' ')})`}
                 className={cn(
-                  'relative flex h-9 items-center justify-center rounded-md border font-mono text-xs font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-40',
+                  'relative flex h-10 min-w-[40px] cursor-pointer items-center justify-center rounded-lg border font-mono text-xs font-semibold transition-all disabled:cursor-not-allowed disabled:opacity-40 sm:h-9 sm:min-w-0 sm:rounded-md',
                   cls,
                   item.globalIndex === activeIndex &&
                     'ring-2 ring-navy-900 ring-offset-2 dark:ring-white dark:ring-offset-slate-900',

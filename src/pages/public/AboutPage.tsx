@@ -26,7 +26,8 @@ export function AboutPage() {
 
         <SectionReveal>
           <div className="grid gap-6 md:grid-cols-2">
-            <Card className="border-t-2 border-t-indigo-600 hover:shadow-md">
+            <Card className="overflow-hidden hover:shadow-md">
+              <div aria-hidden="true" className="h-1 w-full bg-indigo-600 dark:bg-indigo-500" />
               <CardHeader>
                 <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-400">
                   <Compass className="h-5 w-5" />
@@ -47,7 +48,8 @@ export function AboutPage() {
               </CardContent>
             </Card>
 
-            <Card className="border-t-2 border-t-cyan-500 hover:shadow-md">
+            <Card className="overflow-hidden hover:shadow-md">
+              <div aria-hidden="true" className="h-1 w-full bg-cyan-500" />
               <CardHeader>
                 <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-50 text-cyan-700 dark:bg-cyan-950/70 dark:text-cyan-400">
                   <Database className="h-5 w-5" />

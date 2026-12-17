@@ -390,7 +390,8 @@ export function AdminDashboardPage() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {statsCards.map((stat) => (
           <Link key={stat.id} to={stat.moduleRoute} className="group block">
-            <Card className="h-full border-t-2 border-t-indigo-600/80 transition-all group-hover:-translate-y-0.5 group-hover:border-indigo-300 group-hover:shadow-md dark:border-t-indigo-500 dark:group-hover:border-indigo-800">
+            <Card className="h-full overflow-hidden transition-all group-hover:-translate-y-0.5 group-hover:border-indigo-300 group-hover:shadow-md dark:group-hover:border-indigo-800">
+              <div aria-hidden="true" className="h-1 w-full bg-indigo-600/85 dark:bg-indigo-500" />
               <CardHeader className="pb-2">
                 <CardDescription className="flex items-center justify-between gap-2">
                   <span className="font-medium text-slate-600 dark:text-slate-300">

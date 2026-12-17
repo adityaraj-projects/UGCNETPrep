@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Bell, ExternalLink, Menu } from 'lucide-react';
+import { ArrowLeftRight, Bell, Compass, ExternalLink, Menu } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import type { ActiveWorkspace } from '../../types/domain';
@@ -9,9 +9,10 @@ import { Button } from '../ui/button';
 interface TopBarProps {
   workspace: ActiveWorkspace;
   onOpenMobileDrawer: () => void;
+  onOpenGuide?: () => void;
 }
 
-export function TopBar({ workspace, onOpenMobileDrawer }: TopBarProps) {
+export function TopBar({ workspace, onOpenMobileDrawer, onOpenGuide }: TopBarProps) {
   const { user, canAccessAdmin, setActiveWorkspace } = useAuth();
   const navigate = useNavigate();
 
@@ -55,7 +56,7 @@ export function TopBar({ workspace, onOpenMobileDrawer }: TopBarProps) {
             variant="outline"
             size="sm"
             onClick={handleSwitchWorkspace}
-            className="h-8 px-2.5 text-xs sm:h-9 sm:px-3"
+            className="px-2.5 text-xs sm:h-9 sm:px-3"
           >
             <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
             <span className="hidden sm:inline">
@@ -64,6 +65,21 @@ export function TopBar({ workspace, onOpenMobileDrawer }: TopBarProps) {
             <span className="sm:hidden">
               {workspace === 'admin' ? 'Student' : 'Admin'}
             </span>
+          </Button>
+        )}
+
+        {onOpenGuide && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onOpenGuide}
+            aria-label="Open walkthrough guide"
+            title="Quick Workspace Walkthrough"
+            className="px-2.5 text-xs sm:h-9 sm:px-3"
+          >
+            <Compass className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+            <span className="hidden md:inline">Guide</span>
           </Button>
         )}
 

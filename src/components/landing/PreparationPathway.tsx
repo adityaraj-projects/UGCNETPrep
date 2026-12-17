@@ -192,7 +192,7 @@ export function PreparationPathway() {
                 </div>
                 <p className="text-sm text-slate-600 dark:text-slate-300">{current.output}</p>
               </div>
-              <Button variant="outline" size="sm" asChild className="shrink-0">
+              <Button variant="outline" size="sm" asChild className="min-h-[40px] shrink-0">
                 <Link to={current.route}>
                   {current.routeLabel}
                   <ArrowRight className="h-3.5 w-3.5" />

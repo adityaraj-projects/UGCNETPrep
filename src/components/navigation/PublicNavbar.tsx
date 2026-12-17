@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, Menu, Sparkles, X } from 'lucide-react';
+import { ChevronDown, Compass, Menu, Sparkles, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
@@ -14,7 +14,7 @@ import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { NavIcon } from './NavIcon';
 
-export function PublicNavbar() {
+export function PublicNavbar({ onOpenGuide }: { onOpenGuide?: () => void }) {
   const [mobileMenuState, setMobileMenuState] = useState({ open: false, route: '' });
   const [prepMenuState, setPrepMenuState] = useState({ open: false, route: '' });
   const [scrolled, setScrolled] = useState(false);
@@ -211,6 +211,18 @@ export function PublicNavbar() {
         </nav>
 
         <div className="hidden items-center gap-2 lg:flex">
+          {onOpenGuide && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={onOpenGuide}
+              aria-label="Open walkthrough guide"
+              title="Quick Platform Walkthrough"
+            >
+              <Compass className="h-4 w-4" />
+            </Button>
+          )}
           <ThemeToggle />
           {isAuthenticated ? (
             <Button asChild className="shadow-xs">
@@ -232,6 +244,19 @@ export function PublicNavbar() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
+          {onOpenGuide && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-10 w-10"
+              onClick={onOpenGuide}
+              aria-label="Open walkthrough guide"
+              title="Quick Platform Walkthrough"
+            >
+              <Compass className="h-4 w-4" />
+            </Button>
+          )}
           <ThemeToggle />
           <Button
             variant="outline"

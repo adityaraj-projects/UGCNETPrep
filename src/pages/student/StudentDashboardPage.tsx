@@ -13,11 +13,16 @@ import {
   Target,
   TrendingUp,
 } from 'lucide-react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link } from 'react-router-dom';
-import { AccuracyTrendChart } from '../../components/charts/AccuracyTrendChart';
 import { AnimatedProgressRing } from '../../components/common/AnimatedProgressRing';
+
+const AccuracyTrendChart = lazy(() =>
+  import('../../components/charts/AccuracyTrendChart').then((m) => ({
+    default: m.AccuracyTrendChart,
+  })),
+);
 import { DemoDataNotice } from '../../components/common/DemoDataNotice';
 import { PageHeader } from '../../components/common/PageHeader';
 import { VerificationBadge } from '../../components/common/VerificationBadge';
@@ -564,12 +569,16 @@ export function StudentDashboardPage() {
         {[data.paper1, data.paper2].map((paper) => (
           <Card
             key={paper.paperCode}
-            className={
-              paper.paperCode === 'paper_1'
-                ? 'border-t-2 border-t-blue-500 hover:shadow-md dark:border-t-blue-500'
-                : 'border-t-2 border-t-indigo-600 hover:shadow-md dark:border-t-indigo-500'
-            }
+            className="overflow-hidden hover:shadow-md"
           >
+            <div
+              aria-hidden="true"
+              className={
+                paper.paperCode === 'paper_1'
+                  ? 'h-1 w-full bg-blue-500'
+                  : 'h-1 w-full bg-indigo-600 dark:bg-indigo-500'
+              }
+            />
             <CardHeader className="pb-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -970,7 +979,13 @@ export function StudentDashboardPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <AccuracyTrendChart data={data.accuracyTrend} />
+            <Suspense
+              fallback={
+                <div className="h-64 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/60" />
+              }
+            >
+              <AccuracyTrendChart data={data.accuracyTrend} />
+            </Suspense>
           </CardContent>
         </Card>
 

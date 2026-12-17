@@ -415,7 +415,7 @@ export function StudentPracticeHubPage() {
             value={selectedMode}
             onValueChange={(val) => setSelectedMode(val as PracticeModeDb)}
           >
-            <TabsList className="mb-6 flex h-auto flex-wrap justify-start gap-1">
+            <TabsList className="mb-6 flex h-auto w-full justify-start gap-1.5 sm:w-auto sm:flex-wrap">
               <TabsTrigger value="topic">Topic-Wise</TabsTrigger>
               <TabsTrigger value="unit">Unit-Wise</TabsTrigger>
               <TabsTrigger value="paper">Paper-Wise</TabsTrigger>

@@ -772,7 +772,7 @@ export function StudentSyllabusPage() {
                                                   }))
                                                 }
                                                 aria-label={`Toggle subtopics for ${topic.title}`}
-                                                className="rounded p-0.5 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
+                                                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
                                               >
                                                 {isTopicExpanded ? (
                                                   <ChevronDown className="h-3.5 w-3.5" />
@@ -817,7 +817,7 @@ export function StudentSyllabusPage() {
                                                 existing: prog as StudentTopicProgressRow | undefined,
                                               })
                                             }
-                                            className="h-8 rounded-md border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                                            className="min-h-[40px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs sm:h-8 sm:min-h-[32px] dark:border-slate-700 dark:bg-slate-900"
                                           >
                                             <option value="not_started">Not Started</option>
                                             <option value="in_progress">In Progress</option>

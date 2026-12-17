@@ -37,7 +37,8 @@ export function LandingPage() {
       <section className="mx-auto max-w-7xl px-4 pb-16 sm:px-6 lg:px-8">
         <SectionReveal>
           <div className="grid gap-6 lg:grid-cols-2">
-            <Card className="border-slate-200 border-t-2 border-t-blue-500 hover:shadow-md dark:border-slate-800 dark:border-t-blue-500">
+            <Card className="overflow-hidden border-slate-200 hover:shadow-md dark:border-slate-800">
+              <div aria-hidden="true" className="h-1 w-full bg-blue-500" />
               <CardHeader>
                 <Badge variant="blue" className="w-fit">
                   Student Panel
@@ -62,7 +63,8 @@ export function LandingPage() {
               </CardContent>
             </Card>
 
-            <Card className="border-slate-200 border-t-2 border-t-indigo-600 hover:shadow-md dark:border-slate-800 dark:border-t-indigo-500">
+            <Card className="overflow-hidden border-slate-200 hover:shadow-md dark:border-slate-800">
+              <div aria-hidden="true" className="h-1 w-full bg-indigo-600 dark:bg-indigo-500" />
               <CardHeader>
                 <Badge variant="indigo" className="w-fit">
                   Admin Panel

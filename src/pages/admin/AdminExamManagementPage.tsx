@@ -459,7 +459,7 @@ export function AdminExamManagementPage() {
         }}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <TabsList className="flex-wrap">
+          <TabsList className="w-full justify-start sm:w-auto sm:flex-wrap">
             <TabsTrigger value="cycles">Exam Cycles ({cyclesQuery.data?.length ?? 0})</TabsTrigger>
             <TabsTrigger value="info">Exam Info ({infoQuery.data?.length ?? 0})</TabsTrigger>
             <TabsTrigger value="eligibility">Eligibility</TabsTrigger>

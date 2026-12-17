@@ -155,7 +155,7 @@ export function FeaturesPage() {
                   aria-selected={isSelected}
                   onClick={() => setSelectedDomain(filter.id)}
                   className={cn(
-                    'relative cursor-pointer whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-medium transition-colors',
+                    'relative min-h-[42px] cursor-pointer whitespace-nowrap rounded-xl px-4 py-2 text-sm font-medium transition-colors',
                     isSelected
                       ? 'text-white'
                       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800',

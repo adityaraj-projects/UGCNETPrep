@@ -208,7 +208,7 @@ export function ExamInfoPreviewPage() {
                   aria-selected={isSelected}
                   onClick={() => setActiveTab(tab.id)}
                   className={cn(
-                    'relative cursor-pointer whitespace-nowrap rounded-xl px-4 py-2 text-sm font-medium transition-colors',
+                    'relative min-h-[42px] cursor-pointer whitespace-nowrap rounded-xl px-4 py-2 text-sm font-medium transition-colors',
                     isSelected
                       ? 'text-white dark:text-white'
                       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/70',
@@ -250,7 +250,8 @@ export function ExamInfoPreviewPage() {
               <section className="space-y-6">
                 {/* 5 Status Overview Cards */}
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                  <Card className="border-t-2 border-t-indigo-600">
+                  <Card className="overflow-hidden">
+                    <div aria-hidden="true" className="h-1 w-full bg-indigo-600" />
                     <CardHeader className="pb-2">
                       <CardDescription className="text-xs font-medium">Exam Cycle</CardDescription>
                       <CardTitle className="text-base">
@@ -262,7 +263,8 @@ export function ExamInfoPreviewPage() {
                     </CardContent>
                   </Card>
 
-                  <Card className="border-t-2 border-t-amber-500">
+                  <Card className="overflow-hidden">
+                    <div aria-hidden="true" className="h-1 w-full bg-amber-500" />
                     <CardHeader className="pb-2">
                       <CardDescription className="text-xs font-medium">
                         Notification Status
@@ -284,7 +286,8 @@ export function ExamInfoPreviewPage() {
                     </CardContent>
                   </Card>
 
-                  <Card className="border-t-2 border-t-blue-500">
+                  <Card className="overflow-hidden">
+                    <div aria-hidden="true" className="h-1 w-full bg-blue-500" />
                     <CardHeader className="pb-2">
                       <CardDescription className="text-xs font-medium">
                         Eligibility Rules
@@ -302,7 +305,8 @@ export function ExamInfoPreviewPage() {
                     </CardContent>
                   </Card>
 
-                  <Card className="border-t-2 border-t-violet-500">
+                  <Card className="overflow-hidden">
+                    <div aria-hidden="true" className="h-1 w-full bg-violet-500" />
                     <CardHeader className="pb-2">
                       <CardDescription className="text-xs font-medium">Exam Pattern</CardDescription>
                       <CardTitle className="text-base">
@@ -318,7 +322,8 @@ export function ExamInfoPreviewPage() {
                     </CardContent>
                   </Card>
 
-                  <Card className="border-t-2 border-t-emerald-500">
+                  <Card className="overflow-hidden">
+                    <div aria-hidden="true" className="h-1 w-full bg-emerald-500" />
                     <CardHeader className="pb-2">
                       <CardDescription className="text-xs font-medium">
                         Official Sources
@@ -573,8 +578,9 @@ export function ExamInfoPreviewPage() {
                     {patterns.map((pattern) => (
                       <Card
                         key={pattern.id}
-                        className="border-t-2 border-t-indigo-600 hover:shadow-md"
+                        className="overflow-hidden hover:shadow-md"
                       >
+                        <div aria-hidden="true" className="h-1 w-full bg-indigo-600" />
                         <CardHeader>
                           <div className="mb-1.5 flex flex-wrap items-center gap-2">
                             <VerificationBadge

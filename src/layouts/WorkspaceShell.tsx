@@ -5,6 +5,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { AppSidebar } from '../components/navigation/AppSidebar';
 import { MobileBottomNav } from '../components/navigation/MobileBottomNav';
 import { TopBar } from '../components/navigation/TopBar';
+import { OnboardingWalkthrough } from '../components/common/OnboardingWalkthrough';
 import { PwaStatusBar } from '../components/common/PwaStatusBar';
 import type { NavItemConfig } from '../config/navigation';
 import type { ActiveWorkspace } from '../types/domain';
@@ -22,6 +23,7 @@ export function WorkspaceShell({
 }: WorkspaceShellProps) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [drawerState, setDrawerState] = useState({ open: false, route: '' });
+  const [tourSignal, setTourSignal] = useState(0);
   const { pathname } = useLocation();
 
   const mobileDrawerOpen = drawerState.open && drawerState.route === pathname;
@@ -73,7 +75,7 @@ export function WorkspaceShell({
                 type="button"
                 onClick={() => setMobileDrawerOpen(false)}
                 aria-label="Close navigation drawer"
-                className="absolute right-3 top-4 z-20 flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="absolute right-3 top-3 z-20 flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -94,6 +96,7 @@ export function WorkspaceShell({
         <TopBar
           workspace={workspace}
           onOpenMobileDrawer={() => setMobileDrawerOpen(true)}
+          onOpenGuide={() => setTourSignal((n) => n + 1)}
         />
         <motion.main
           key={pathname}
@@ -112,6 +115,7 @@ export function WorkspaceShell({
         primaryPaths={mobilePrimaryPaths}
         onOpenMore={() => setMobileDrawerOpen(true)}
       />
+      <OnboardingWalkthrough scope={workspace} forceOpenSignal={tourSignal} />
     </div>
   );
 }

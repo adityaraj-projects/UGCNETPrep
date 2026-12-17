@@ -441,7 +441,7 @@ export function AdminContentManagementPage() {
         }}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <TabsList className="flex-wrap">
+          <TabsList className="w-full justify-start sm:w-auto sm:flex-wrap">
             <TabsTrigger value="materials">
               Study Materials ({materialsQuery.data?.length ?? 0})
             </TabsTrigger>
