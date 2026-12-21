@@ -1,4 +1,5 @@
 import type { QuestionDifficultyDb, QuestionTypeDb } from './supabase/types';
+import type { ExamPaperCode } from './examPaper';
 
 export const MIN_ATTEMPTS_FOR_WEAK_TOPIC = 5;
 export const WEAK_TOPIC_ACCURACY_THRESHOLD_PCT = 60;
@@ -6,6 +7,7 @@ export const WEAK_TOPIC_ACCURACY_THRESHOLD_PCT = 60;
 export interface PracticeAnswerMetricRow {
   questionId: string;
   paperId: string;
+  paperCode: ExamPaperCode | null;
   paperLabel: string;
   unitId: string | null;
   unitLabel: string | null;
@@ -161,7 +163,9 @@ export function computePracticeAnalytics(params: {
     improvementDeltaPct = secondAcc - firstAcc;
   }
 
-  const byPaper = buildBuckets(answers, (r) => ({ key: r.paperId, label: r.paperLabel }));
+  const byPaper = buildBuckets(answers, (r) =>
+    r.paperCode ? { key: r.paperCode, label: r.paperLabel } : null,
+  );
   const byUnit = buildBuckets(answers, (r) =>
     r.unitId ? { key: r.unitId, label: r.unitLabel ?? 'Unit' } : null,
   );

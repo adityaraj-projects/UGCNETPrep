@@ -166,7 +166,6 @@ export const STUDENT_NAV_ITEMS: NavItemConfig[] = [
     path: '/student/notifications',
     iconName: 'Bell',
     group: 'Updates',
-    badge: '2',
   },
 ];
 

@@ -84,7 +84,8 @@ describe('NETPrep routing, auth, RBAC, and dashboards', () => {
     });
 
     await user.click(screen.getByRole('button', { name: /Sign out/i }));
-    await user.click(screen.getByRole('button', { name: /Demo Student Panel/i }));
+    const demoStudentBtn = await screen.findByRole('button', { name: /Demo Student Panel/i });
+    await user.click(demoStudentBtn);
     await waitFor(() => {
       expect(screen.getByText(/Today's Study Targets/i)).toBeInTheDocument();
     });

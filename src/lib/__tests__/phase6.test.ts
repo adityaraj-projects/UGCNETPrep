@@ -171,6 +171,192 @@ describe('Phase 6: All 7 Question Formats with Mock Positive/Negative/Partial Ma
 });
 
 describe('Phase 6: Mock Analytics Isolation & Metrics', () => {
+  it('excludes unavailable percentages from score aggregates and deltas while preserving a genuine zero', () => {
+    const attempts: MockAttemptSummaryRow[] = [
+      {
+        attemptId: 'zero',
+        mockTestId: 'm1',
+        mockTitle: 'Zero Score',
+        testMode: 'paper_1',
+        attemptNumber: 1,
+        status: 'submitted',
+        startedAt: '2026-12-01T10:00:00Z',
+        submittedAt: '2026-12-01T11:00:00Z',
+        totalScore: 0,
+        maxMarks: 100,
+        attemptedCount: 40,
+        correctCount: 0,
+        incorrectCount: 40,
+        unattemptedCount: 10,
+        accuracyPct: 0,
+        percentagePct: 0,
+        timeSpentSeconds: 3200,
+        sectionBreakdown: [],
+      },
+      {
+        attemptId: 'valid',
+        mockTestId: 'm2',
+        mockTitle: 'Valid Score',
+        testMode: 'paper_1',
+        attemptNumber: 1,
+        status: 'submitted',
+        startedAt: '2026-12-02T10:00:00Z',
+        submittedAt: '2026-12-02T11:00:00Z',
+        totalScore: 80,
+        maxMarks: 100,
+        attemptedCount: 40,
+        correctCount: 32,
+        incorrectCount: 8,
+        unattemptedCount: 10,
+        accuracyPct: 80,
+        percentagePct: 80,
+        timeSpentSeconds: 3200,
+        sectionBreakdown: [],
+      },
+      {
+        attemptId: 'unavailable',
+        mockTestId: 'm3',
+        mockTitle: 'Unavailable Score',
+        testMode: 'paper_1',
+        attemptNumber: 1,
+        status: 'submitted',
+        startedAt: '2026-12-03T10:00:00Z',
+        submittedAt: '2026-12-03T11:00:00Z',
+        totalScore: 70,
+        maxMarks: 100,
+        attemptedCount: 40,
+        correctCount: 28,
+        incorrectCount: 12,
+        unattemptedCount: 10,
+        accuracyPct: 70,
+        percentagePct: null,
+        timeSpentSeconds: 3200,
+        sectionBreakdown: [],
+      },
+    ];
+
+    const summary = computeMockAnalytics({ attempts, answers: [] });
+
+    expect(summary.completedAttemptsCount).toBe(3);
+    expect(summary.averagePercentagePct).toBe(40);
+    expect(summary.averageAccuracyPct).toBe(50);
+    expect(summary.bestPercentagePct).toBe(80);
+    expect(summary.scoreDeltaPct).toBe(80);
+    expect(summary.scoreTrend.map((attempt) => attempt.percentagePct)).toEqual([0, 80, null]);
+  });
+
+  it('uses only valid submittedAt values for mock analytics and never falls back to startedAt', () => {
+    const makeAttempt = (
+      attemptId: string,
+      submittedAt: string | null,
+      startedAt: string,
+      percentagePct: number,
+    ): MockAttemptSummaryRow => ({
+      attemptId,
+      mockTestId: `mock-${attemptId}`,
+      mockTitle: attemptId,
+      testMode: 'paper_1',
+      attemptNumber: 1,
+      status: 'submitted',
+      startedAt,
+      submittedAt,
+      totalScore: percentagePct,
+      maxMarks: 100,
+      attemptedCount: 10,
+      correctCount: percentagePct / 10,
+      incorrectCount: 10 - percentagePct / 10,
+      unattemptedCount: 0,
+      accuracyPct: percentagePct,
+      percentagePct,
+      timeSpentSeconds: 600,
+      sectionBreakdown: [],
+    });
+    const attempts = [
+      makeAttempt('first-by-submission', '2026-12-01T11:00:00Z', '2026-12-04T10:00:00Z', 40),
+      makeAttempt('second-by-submission', '2026-12-02T11:00:00Z', '2026-12-01T10:00:00Z', 80),
+      makeAttempt('missing-submission', null, '2026-12-05T10:00:00Z', 99),
+      makeAttempt('invalid-submission', 'not-a-date', '2026-12-06T10:00:00Z', 100),
+    ];
+    const answers: MockAnswerMetricRow[] = [
+      {
+        attemptId: 'first-by-submission',
+        questionId: 'q1',
+        paperId: 'p1',
+        paperCode: 'paper_1',
+        paperLabel: 'Paper 1',
+        unitId: null,
+        unitLabel: null,
+        topicId: null,
+        topicLabel: null,
+        isAnswered: true,
+        isCorrect: true,
+        marksAwarded: 2,
+        responseTimeSeconds: 20,
+      },
+      {
+        attemptId: 'second-by-submission',
+        questionId: 'q2',
+        paperId: 'p1',
+        paperCode: 'paper_1',
+        paperLabel: 'Paper 1',
+        unitId: null,
+        unitLabel: null,
+        topicId: null,
+        topicLabel: null,
+        isAnswered: true,
+        isCorrect: true,
+        marksAwarded: 2,
+        responseTimeSeconds: 40,
+      },
+      {
+        attemptId: 'missing-submission',
+        questionId: 'q3',
+        paperId: 'p1',
+        paperCode: 'paper_1',
+        paperLabel: 'Paper 1',
+        unitId: null,
+        unitLabel: null,
+        topicId: null,
+        topicLabel: null,
+        isAnswered: true,
+        isCorrect: true,
+        marksAwarded: 2,
+        responseTimeSeconds: 999,
+      },
+      {
+        attemptId: 'invalid-submission',
+        questionId: 'q4',
+        paperId: 'p1',
+        paperCode: 'paper_1',
+        paperLabel: 'Paper 1',
+        unitId: null,
+        unitLabel: null,
+        topicId: null,
+        topicLabel: null,
+        isAnswered: true,
+        isCorrect: true,
+        marksAwarded: 2,
+        responseTimeSeconds: 999,
+      },
+    ];
+
+    const summary = computeMockAnalytics({ attempts, answers });
+
+    expect(summary.completedAttemptsCount).toBe(2);
+    expect(summary.averagePercentagePct).toBe(60);
+    expect(summary.bestPercentagePct).toBe(80);
+    expect(summary.scoreDeltaPct).toBe(40);
+    expect(summary.scoreTrend.map((attempt) => attempt.mockTitle)).toEqual([
+      'first-by-submission',
+      'second-by-submission',
+    ]);
+    expect(summary.scoreTrend.map((attempt) => attempt.submittedAt)).toEqual([
+      '2026-12-01T11:00:00Z',
+      '2026-12-02T11:00:00Z',
+    ]);
+    expect(summary.averageTimePerQuestionSec).toBe(30);
+  });
+
   it('excludes in_progress attempts and computes deltas, speed, and weak topics', () => {
     const attempts: MockAttemptSummaryRow[] = [
       {
@@ -241,6 +427,7 @@ describe('Phase 6: Mock Analytics Isolation & Metrics', () => {
         attemptId: i < 3 ? 'a1' : 'a2',
         questionId: `q-${i}`,
         paperId: 'p1',
+        paperCode: 'paper_1' as const,
         paperLabel: 'Paper 1',
         unitId: 'u1',
         unitLabel: 'Unit 1: Teaching Aptitude',
@@ -256,6 +443,7 @@ describe('Phase 6: Mock Analytics Isolation & Metrics', () => {
         attemptId: 'a3',
         questionId: 'q-ignored',
         paperId: 'p1',
+        paperCode: 'paper_1',
         paperLabel: 'Paper 1',
         unitId: 'u1',
         unitLabel: 'Unit 1',
@@ -278,6 +466,54 @@ describe('Phase 6: Mock Analytics Isolation & Metrics', () => {
     expect(summary.weakMockTopics).toHaveLength(1);
     expect(summary.weakMockTopics[0].label).toBe('Evaluation Systems');
     expect(summary.topicBreakdown.find((t) => t.key === 't-ignored')).toBeUndefined();
+  });
+
+  it('keeps unresolved mock answers in overall and weak-topic analytics but not paper totals', () => {
+    const attempts: MockAttemptSummaryRow[] = [
+      {
+        attemptId: 'resolved-attempt',
+        mockTestId: 'mock-1',
+        mockTitle: 'Mock 1',
+        testMode: 'full_length',
+        attemptNumber: 1,
+        status: 'submitted',
+        startedAt: '2026-12-01T10:00:00Z',
+        submittedAt: '2026-12-01T11:00:00Z',
+        totalScore: 60,
+        maxMarks: 100,
+        attemptedCount: 5,
+        correctCount: 3,
+        incorrectCount: 2,
+        unattemptedCount: 0,
+        accuracyPct: 60,
+        percentagePct: 60,
+        timeSpentSeconds: 100,
+        sectionBreakdown: [],
+      },
+    ];
+    const answers: MockAnswerMetricRow[] = Array.from({ length: 5 }, (_, index) => ({
+      attemptId: 'resolved-attempt',
+      questionId: `unresolved-${index}`,
+      paperId: `unknown-paper-${index}`,
+      paperCode: null,
+      paperLabel: 'Paper 1',
+      unitId: 'u1',
+      unitLabel: 'Unit 1',
+      topicId: 'unresolved-topic',
+      topicLabel: 'Unresolved Mapping Topic',
+      isAnswered: true,
+      isCorrect: index === 0,
+      marksAwarded: index === 0 ? 2 : 0,
+      responseTimeSeconds: 20,
+    }));
+
+    const summary = computeMockAnalytics({ attempts, answers });
+
+    expect(summary.averageTimePerQuestionSec).toBe(20);
+    expect(summary.paperPerformance).toEqual([]);
+    expect(summary.weakMockTopics).toMatchObject([
+      { key: 'unresolved-topic', attempted: 5, correct: 1, accuracyPct: 20 },
+    ]);
   });
 });
 

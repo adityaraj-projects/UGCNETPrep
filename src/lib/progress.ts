@@ -109,7 +109,7 @@ export function calculateDailyTargetSummary(targets: DailyTargetItem[]) {
 export interface TopicProgressSnapshot {
   topicId: string;
   unitId: string;
-  paperNumber: 1 | 2;
+  paperNumber: 1 | 2 | null;
   title: string;
   status: 'not_started' | 'in_progress' | 'completed' | 'needs_revision' | 'mastered';
   isWeakFlagged: boolean;
@@ -154,9 +154,12 @@ export function calculateSyllabusAnalytics(
 
   const paper1CompletionPct = computePaperPct(paper1Topics);
   const paper2CompletionPct = computePaperPct(paper2Topics);
+  const hasUnresolvedPaper = topics.some((topic) => topic.paperNumber !== 1 && topic.paperNumber !== 2);
+  const usesPaperWeighting =
+    !hasUnresolvedPaper && paper1Topics.length > 0 && paper2Topics.length > 0;
 
   const overallSyllabusPct =
-    paper1Topics.length > 0 && paper2Topics.length > 0
+    usesPaperWeighting
       ? Math.round((paper1CompletionPct * 1 + paper2CompletionPct * 2) / 3)
       : topics.length > 0
         ? computePaperPct(topics)
@@ -186,8 +189,11 @@ export function calculateSyllabusAnalytics(
     paper2CompletionPct,
     overallSyllabusPct,
     recentlyCompleted,
-    formulaDescription:
-      'Topic credit (Completed/Mastered = 1.0, In Progress/Needs Revision = 0.5, Not Started = 0); Overall = (Paper 1 + 2 × Paper 2) / 3.',
+    formulaDescription: usesPaperWeighting
+      ? 'Topic credit (Completed/Mastered = 1.0, In Progress/Needs Revision = 0.5, Not Started = 0); Overall = (Paper 1 + 2 × Paper 2) / 3.'
+      : hasUnresolvedPaper
+        ? 'Paper-specific totals include only explicitly mapped topics; unresolved topics remain in the equal-weight overall syllabus average.'
+        : 'Overall syllabus completion is the equal-weight average of available topics; 1:2 weighting requires both mapped papers.',
   };
 }
 

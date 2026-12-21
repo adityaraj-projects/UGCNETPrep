@@ -51,7 +51,7 @@ export function MockAnalyticsPanel({ attempts, answers }: MockAnalyticsPanelProp
           <CardHeader className="pb-2">
             <CardDescription>Average Score / Best Score</CardDescription>
             <CardTitle className="font-mono text-2xl text-indigo-600 dark:text-indigo-400">
-              {analytics.completedAttemptsCount > 0
+              {analytics.averagePercentagePct !== null && analytics.bestPercentagePct !== null
                 ? `${formatPercent(analytics.averagePercentagePct)} / ${formatPercent(analytics.bestPercentagePct)}`
                 : '—'}
             </CardTitle>
@@ -72,7 +72,7 @@ export function MockAnalyticsPanel({ attempts, answers }: MockAnalyticsPanelProp
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-slate-500">
-            Latest submitted attempt vs previous
+            Latest two available percentages
           </CardContent>
         </Card>
 
@@ -201,7 +201,8 @@ export function MockAnalyticsPanel({ attempts, answers }: MockAnalyticsPanelProp
                       <Badge variant="neutral">Attempt #{a.attemptNumber}</Badge>
                     </div>
                     <p className="mt-0.5 font-mono text-xs text-slate-500">
-                      Score {a.totalScore}/{a.maxMarks} ({a.percentagePct}%) · Accuracy{' '}
+                      Score {a.totalScore}/{a.maxMarks} (
+                      {a.percentagePct !== null ? `${a.percentagePct}%` : '—'}) · Accuracy{' '}
                       {a.accuracyPct}% · {Math.round(a.timeSpentSeconds / 60)} mins spent
                     </p>
                   </div>

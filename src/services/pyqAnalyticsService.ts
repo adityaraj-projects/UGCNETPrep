@@ -1,5 +1,8 @@
 import type { PyqAttemptRow } from './pyqAttemptService';
 import type { StudentPyqRecord } from './pyqService';
+import { dedupeLatestPyqAttempts } from '../lib/pyqAttemptIdentity';
+import { formatPaperDisplayLabel } from '../lib/examPaper';
+import type { ExamPaperCode } from '../lib/examPaper';
 
 export interface PyqBucketPerformance {
   key: string;
@@ -31,20 +34,14 @@ export interface PyqAnalyticsSummary {
 export function computePyqAnalytics(params: {
   pyqs: StudentPyqRecord[];
   attempts: PyqAttemptRow[];
-  paperTitles?: Map<string, string>;
+  paperCodes: Map<string, ExamPaperCode | null>;
   unitTitles?: Map<string, string>;
   topicTitles?: Map<string, string>;
 }): PyqAnalyticsSummary {
-  const { pyqs, attempts, paperTitles, unitTitles, topicTitles } = params;
+  const { pyqs, attempts, paperCodes, unitTitles, topicTitles } = params;
 
-  // Latest attempt per question for question-level attempted/accuracy metrics
-  const latestByQuestion = new Map<string, PyqAttemptRow>();
-  for (const att of attempts) {
-    const existing = latestByQuestion.get(att.question_id);
-    if (!existing || att.attempted_at > existing.attempted_at) {
-      latestByQuestion.set(att.question_id, att);
-    }
-  }
+  const latestAttempts = dedupeLatestPyqAttempts(attempts);
+  const latestByQuestion = new Map(latestAttempts.map((attempt) => [attempt.question_id, attempt]));
 
   const pyqMap = new Map(pyqs.map((p) => [p.question.id, p]));
   let correctCount = 0;
@@ -74,7 +71,10 @@ export function computePyqAnalytics(params: {
     if (!record) continue;
 
     const pId = record.question.paper_id;
-    bump(paperBuckets, pId, paperTitles?.get(pId) ?? 'Paper', attempt.is_correct);
+    const paperCode = paperCodes.get(pId) ?? null;
+    if (paperCode) {
+      bump(paperBuckets, paperCode, formatPaperDisplayLabel(paperCode), attempt.is_correct);
+    }
 
     if (record.question.unit_id) {
       const uId = record.question.unit_id;

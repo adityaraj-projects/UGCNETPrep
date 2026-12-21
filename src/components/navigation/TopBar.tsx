@@ -1,6 +1,7 @@
 import { ArrowLeftRight, Bell, Compass, ExternalLink, Menu } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { useStudentNotifications } from '../../hooks/useStudentNotifications';
 import type { ActiveWorkspace } from '../../types/domain';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { Badge } from '../ui/badge';
@@ -14,6 +15,7 @@ interface TopBarProps {
 
 export function TopBar({ workspace, onOpenMobileDrawer, onOpenGuide }: TopBarProps) {
   const { user, canAccessAdmin, setActiveWorkspace } = useAuth();
+  const { unreadCount } = useStudentNotifications();
   const navigate = useNavigate();
 
   const handleSwitchWorkspace = () => {
@@ -83,9 +85,27 @@ export function TopBar({ workspace, onOpenMobileDrawer, onOpenGuide }: TopBarPro
           </Button>
         )}
 
-        <Button variant="ghost" size="icon" asChild aria-label="Notifications">
+        <Button
+          variant="ghost"
+          size="icon"
+          asChild
+          aria-label={
+            workspace === 'student' && unreadCount > 0
+              ? `Notifications (${unreadCount} unread)`
+              : 'Notifications'
+          }
+          className="relative"
+        >
           <Link to={workspace === 'admin' ? '/admin/exam-info' : '/student/notifications'}>
             <Bell className="h-4 w-4" />
+            {workspace === 'student' && unreadCount > 0 && (
+              <span
+                aria-hidden="true"
+                className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-indigo-600 px-1 text-[10px] font-bold text-white"
+              >
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
           </Link>
         </Button>
 

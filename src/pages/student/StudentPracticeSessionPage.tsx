@@ -32,6 +32,7 @@ import {
   readLocalDrafts,
   writeLocalDraftEntry,
 } from '../../lib/practiceDraftSync';
+import { createExamPaperCodeMap, formatPaperDisplayLabel } from '../../lib/examPaper';
 import {
   evaluateQuestionResponse,
   type SubmittedResponsePayload,
@@ -170,19 +171,19 @@ export function StudentPracticeSessionPage() {
   );
 
   const syllabusLookups = useMemo(() => {
-    const papers = new Map<string, string>();
     const units = new Map<string, string>();
     const topics = new Map<string, string>();
-    for (const p of syllabusQuery.data?.papers ?? []) {
-      papers.set(p.id, p.title);
-    }
     for (const u of syllabusQuery.data?.units ?? []) {
       units.set(u.id, u.title);
     }
     for (const t of syllabusQuery.data?.topics ?? []) {
       topics.set(t.id, t.title);
     }
-    return { papers, units, topics };
+    return {
+      paperCodes: createExamPaperCodeMap(syllabusQuery.data?.papers ?? []),
+      units,
+      topics,
+    };
   }, [syllabusQuery.data]);
 
   const getEffectiveAnswer = useCallback(
@@ -547,13 +548,16 @@ export function StudentPracticeSessionPage() {
       const isAttempted = Boolean(ans?.is_answered);
       const isCorrect = Boolean(ans?.is_correct);
 
-      bucketAdd(
-        byPaper,
-        q.paper_id,
-        syllabusLookups.papers.get(q.paper_id) ?? 'Paper',
-        isAttempted,
-        isCorrect,
-      );
+      const paperCode = syllabusLookups.paperCodes.get(q.paper_id);
+      if (paperCode) {
+        bucketAdd(
+          byPaper,
+          paperCode,
+          formatPaperDisplayLabel(paperCode),
+          isAttempted,
+          isCorrect,
+        );
+      }
       if (q.unit_id) {
         bucketAdd(
           byUnit,

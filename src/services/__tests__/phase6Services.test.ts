@@ -43,7 +43,7 @@ describe('Phase 6 Mock Examination Services (mocked Supabase client)', () => {
     );
   });
 
-  it('fetchMockAttemptDetail queries only safe non-answer-key question & option columns', async () => {
+  it('fetchMockAttemptDetail selects explicit review-answer and safe question & option columns', async () => {
     const { fetchMockAttemptDetail } = await import('../mockAttemptService');
 
     const selectedCols: Record<string, string> = {};
@@ -120,9 +120,12 @@ describe('Phase 6 Mock Examination Services (mocked Supabase client)', () => {
       }
       if (table === 'test_answers') {
         return {
-          select: () => ({
-            eq: () => Promise.resolve({ data: [], error: null }),
-          }),
+          select: (cols: string) => {
+            selectedCols.test_answers = cols;
+            return {
+              eq: () => Promise.resolve({ data: [], error: null }),
+            };
+          },
         };
       }
       if (table === 'questions') {
@@ -193,6 +196,9 @@ describe('Phase 6 Mock Examination Services (mocked Supabase client)', () => {
     expect(selectedCols.questions).not.toContain('verified_answer_key');
     expect(selectedCols.question_options).not.toContain('is_correct');
     expect(selectedCols.question_options).not.toContain('match_pair_key');
+    expect(selectedCols.test_answers).toBe(
+      'question_id, submitted_answer, is_visited, is_answered, is_marked_for_review, is_correct, marks_awarded',
+    );
   });
 
   it('saveMockAnswerRpc, submitMockAttemptRpc, and fetchMockAttemptReviewRpc respect server guards', async () => {
@@ -280,6 +286,74 @@ describe('Phase 6 Mock Examination Services (mocked Supabase client)', () => {
     ).rejects.toThrow(/immutable/i);
   });
 
+  it('listStudentMockAttempts preserves unavailable percentages and valid zero scores', async () => {
+    const attempts = [
+      {
+        id: 'att-null',
+        mock_test_id: 'mock-null',
+        pattern_snapshot: { title: 'Unavailable score mock', test_mode: 'paper_1' },
+        attempt_number: 1,
+        status: 'submitted',
+        started_at: '2026-12-01T10:00:00Z',
+        submitted_at: '2026-12-01T11:00:00Z',
+        total_score: 70,
+        max_marks: 100,
+        attempted_count: 40,
+        correct_count: 28,
+        incorrect_count: 12,
+        unattempted_count: 10,
+        accuracy_pct: 70,
+        percentage_pct: null,
+        time_spent_seconds: 3200,
+        section_breakdown: [],
+      },
+      {
+        id: 'att-zero',
+        mock_test_id: 'mock-zero',
+        pattern_snapshot: { title: 'Zero score mock', test_mode: 'paper_1' },
+        attempt_number: 1,
+        status: 'submitted',
+        started_at: '2026-12-02T10:00:00Z',
+        submitted_at: '2026-12-02T11:00:00Z',
+        total_score: 0,
+        max_marks: 100,
+        attempted_count: 40,
+        correct_count: 0,
+        incorrect_count: 40,
+        unattempted_count: 10,
+        accuracy_pct: 0,
+        percentage_pct: 0,
+        time_spent_seconds: 3200,
+        section_breakdown: [],
+      },
+    ];
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'test_attempts') {
+        const query: any = {
+          select: () => query,
+          eq: () => query,
+          order: () => query,
+          limit: async () => ({ data: attempts, error: null }),
+        };
+        return query;
+      }
+      if (table === 'mock_tests') {
+        return {
+          select: () => ({
+            in: async () => ({ data: [], error: null }),
+          }),
+        };
+      }
+      return {};
+    });
+
+    const { listStudentMockAttempts } = await import('../mockAttemptService');
+    const results = await listStudentMockAttempts('student-1');
+
+    expect(results.map((attempt) => attempt.percentagePct)).toEqual([null, 0]);
+    expect(results[0].accuracyPct).toBe(70);
+  });
+
   it('deterministicMockShuffle preserves section grouping and remains stable across reloads for the same attemptId', async () => {
     const { deterministicMockShuffle } = await import('../mockAttemptService');
 
@@ -305,5 +379,197 @@ describe('Phase 6 Mock Examination Services (mocked Supabase client)', () => {
     expect(run1.slice(4, 8).every((x) => x.section_id === 'sec-2')).toBe(true);
     // Different attempt ID produces a different deterministic permutation
     expect(run1.map((x) => x.id)).not.toEqual(runBeta.map((x) => x.id));
+  });
+
+  it('maps mock paper analytics from paper_number and retains unresolved answer activity', async () => {
+    const selectionsByTable: Record<string, string[]> = {};
+    const dataByTable: Record<string, unknown[]> = {
+      test_attempts: [
+        {
+          id: 'attempt-1',
+          mock_test_id: 'mock-1',
+          status: 'submitted',
+          started_at: '2026-12-01T10:00:00Z',
+          submitted_at: '2026-12-01T11:00:00Z',
+          pattern_snapshot: { test_mode: 'full_length' },
+        },
+      ],
+      mock_tests: [{ id: 'mock-1', test_mode: 'full_length', status: 'published' }],
+      test_answers: [
+        { attempt_id: 'attempt-1', question_id: 'q1', is_answered: true, is_correct: true, marks_awarded: 2, response_time_seconds: 30 },
+        { attempt_id: 'attempt-1', question_id: 'q2', is_answered: true, is_correct: false, marks_awarded: 0, response_time_seconds: 30 },
+        { attempt_id: 'attempt-1', question_id: 'q3', is_answered: true, is_correct: false, marks_awarded: 0, response_time_seconds: 30 },
+        { attempt_id: 'attempt-1', question_id: 'q4', is_answered: true, is_correct: true, marks_awarded: 2, response_time_seconds: 30 },
+      ],
+      questions: [
+        { id: 'q1', paper_id: 'p1', unit_id: null, topic_id: 't1' },
+        { id: 'q2', paper_id: 'p2', unit_id: null, topic_id: 't1' },
+        { id: 'q3', paper_id: 'invalid-number', unit_id: null, topic_id: 't1' },
+        { id: 'q4', paper_id: 'unknown-subject-paper', unit_id: null, topic_id: 't1' },
+      ],
+      papers: [
+        { id: 'p1', paper_number: 1 },
+        { id: 'p2', paper_number: 2 },
+        { id: 'invalid-number', paper_number: 7 },
+      ],
+      syllabus_units: [],
+      syllabus_topics: [{ id: 't1', title: 'Topic 1' }],
+    };
+    mockFrom.mockImplementation((table: string) => {
+      const rows = dataByTable[table] ?? [];
+      const query: any = {
+        select: (columns: string) => {
+          selectionsByTable[table] = [...(selectionsByTable[table] ?? []), columns];
+          return query;
+        },
+        eq: () => query,
+        in: () => query,
+        not: () => query,
+        order: () => query,
+        range: () => query,
+        abortSignal: () => query,
+        then: (resolve: (value: unknown) => void, reject?: (reason: unknown) => void) =>
+          Promise.resolve({ data: rows, count: rows.length, error: null }).then(resolve, reject),
+      };
+      return query;
+    });
+
+    const { listStudentMockAnswersWithMeta, listStudentMockAnswerMetrics } = await import('../mockAttemptService');
+    const { computeMockAnalytics } = await import('../../lib/mockAnalytics');
+    const answers = await listStudentMockAnswersWithMeta('student-1');
+    const dashboardAnswers = await listStudentMockAnswerMetrics('student-1');
+
+    expect(answers.map((answer) => answer.paperCode)).toEqual([
+      'paper_1',
+      'paper_2',
+      null,
+      null,
+    ]);
+    expect(dashboardAnswers.map((answer) => answer.paperCode)).toEqual([
+      'paper_1',
+      'paper_2',
+      null,
+      null,
+    ]);
+    expect(selectionsByTable.test_answers).toEqual([
+      'attempt_id, question_id, is_answered, is_correct, marks_awarded, response_time_seconds',
+      'attempt_id, question_id, is_answered, is_correct, marks_awarded, response_time_seconds',
+    ]);
+    expect(selectionsByTable.test_answers?.some((columns) => columns.includes('submitted_answer'))).toBe(
+      false,
+    );
+
+    const summary = computeMockAnalytics({
+      attempts: [
+        {
+          attemptId: 'attempt-1',
+          mockTestId: 'mock-1',
+          mockTitle: 'Mock 1',
+          testMode: 'full_length',
+          attemptNumber: 1,
+          status: 'submitted',
+          startedAt: '2026-12-01T10:00:00Z',
+          submittedAt: '2026-12-01T11:00:00Z',
+          totalScore: 4,
+          maxMarks: 8,
+          attemptedCount: 4,
+          correctCount: 2,
+          incorrectCount: 2,
+          unattemptedCount: 0,
+          accuracyPct: 50,
+          percentagePct: 50,
+          timeSpentSeconds: 120,
+          sectionBreakdown: [],
+        },
+      ],
+      answers,
+    });
+    expect(summary.averageTimePerQuestionSec).toBe(30);
+    expect(summary.paperPerformance.map((paper) => paper.paperLabel).sort()).toEqual([
+      'Paper 1',
+      'Paper 2',
+    ]);
+  });
+
+  it('selects submitted_at and excludes mock answer metrics with missing or invalid timestamps', async () => {
+    const selectedCols = new Map<string, string>();
+    const rowsByTable: Record<string, unknown[]> = {
+      test_attempts: [
+        {
+          id: 'attempt-valid',
+          mock_test_id: 'mock-valid',
+          status: 'submitted',
+          submitted_at: '2026-12-01T11:00:00Z',
+          started_at: '2026-12-01T10:00:00Z',
+          pattern_snapshot: { test_mode: 'paper_1' },
+        },
+        {
+          id: 'attempt-missing',
+          mock_test_id: 'mock-missing',
+          status: 'submitted',
+          submitted_at: null,
+          started_at: '2026-12-02T10:00:00Z',
+          pattern_snapshot: { test_mode: 'paper_1' },
+        },
+        {
+          id: 'attempt-invalid',
+          mock_test_id: 'mock-invalid',
+          status: 'auto_submitted',
+          submitted_at: 'not-a-date',
+          started_at: '2026-12-03T10:00:00Z',
+          pattern_snapshot: { test_mode: 'paper_1' },
+        },
+      ],
+      mock_tests: [
+        { id: 'mock-valid', test_mode: 'paper_1', status: 'published' },
+        { id: 'mock-missing', test_mode: 'paper_1', status: 'published' },
+        { id: 'mock-invalid', test_mode: 'paper_1', status: 'published' },
+      ],
+      test_answers: [
+        { attempt_id: 'attempt-valid', question_id: 'q-valid', is_answered: true, is_correct: true, marks_awarded: 2, response_time_seconds: 30 },
+        { attempt_id: 'attempt-missing', question_id: 'q-missing', is_answered: true, is_correct: true, marks_awarded: 2, response_time_seconds: 999 },
+        { attempt_id: 'attempt-invalid', question_id: 'q-invalid', is_answered: true, is_correct: true, marks_awarded: 2, response_time_seconds: 999 },
+      ],
+      questions: ['q-valid', 'q-missing', 'q-invalid'].map((id) => ({
+        id,
+        paper_id: 'paper-1',
+        unit_id: null,
+        topic_id: null,
+      })),
+      papers: [{ id: 'paper-1', paper_number: 1 }],
+      syllabus_units: [],
+      syllabus_topics: [],
+    };
+
+    mockFrom.mockImplementation((table: string) => {
+      const query: any = {
+        select: (columns: string) => {
+          selectedCols.set(table, columns);
+          return query;
+        },
+        eq: () => query,
+        in: () => query,
+        not: () => query,
+        order: () => query,
+        range: () => query,
+        abortSignal: () => query,
+        then: (resolve: (value: unknown) => void, reject?: (reason: unknown) => void) =>
+          Promise.resolve({ data: rowsByTable[table] ?? [], count: (rowsByTable[table] ?? []).length, error: null }).then(resolve, reject),
+      };
+      return query;
+    });
+
+    const { listStudentMockAnswerMetrics } = await import('../mockAttemptService');
+    const metrics = await listStudentMockAnswerMetrics('student-1');
+
+    expect(selectedCols.get('test_attempts')).toBe(
+      'id, mock_test_id, status, submitted_at, pattern_snapshot',
+    );
+    expect(selectedCols.get('test_attempts')).not.toContain('started_at');
+    expect(metrics).toHaveLength(1);
+    expect(metrics[0]).toMatchObject({
+      attemptId: 'attempt-valid',
+      timestampIso: '2026-12-01T11:00:00Z',
+    });
   });
 });

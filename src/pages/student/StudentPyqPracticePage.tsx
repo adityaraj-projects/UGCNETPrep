@@ -21,6 +21,7 @@ import { Input } from '../../components/ui/input';
 import { Progress } from '../../components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { useAuth } from '../../contexts/AuthContext';
+import { createExamPaperCodeMap } from '../../lib/examPaper';
 import type { Json } from '../../lib/supabase/types';
 import { computePyqAnalytics } from '../../services/pyqAnalyticsService';
 import {
@@ -179,7 +180,7 @@ export function StudentPyqPracticePage() {
   const analytics = computePyqAnalytics({
     pyqs: visiblePyqs,
     attempts: attemptsQuery.data ?? [],
-    paperTitles: new Map(papers.map((p) => [p.id, p.title])),
+    paperCodes: createExamPaperCodeMap(papers),
     unitTitles: new Map(units.map((u) => [u.id, `Unit ${u.unit_number}: ${u.title}`])),
     topicTitles: new Map(topics.map((t) => [t.id, t.title])),
   });

@@ -172,4 +172,28 @@ describe('Phase 4 Supabase services (mocked client)', () => {
       'Answer key locked until you submit an attempt',
     );
   });
+
+  it('orders raw student PYQ attempts by attempted_at and id descending', async () => {
+    const rows = [
+      {
+        id: '00000000-0000-4000-8000-000000000002',
+        question_id: '00000000-0000-4000-8000-000000000011',
+        attempted_at: '2026-12-19T08:00:00Z',
+      },
+    ];
+    const orderById = vi.fn().mockResolvedValue({ data: rows, error: null });
+    const orderByAttemptedAt = vi.fn().mockReturnValue({ order: orderById });
+    const eq = vi.fn().mockReturnValue({ order: orderByAttemptedAt });
+    const select = vi.fn().mockReturnValue({ eq });
+    mockFrom.mockReturnValue({ select });
+
+    const { listStudentPyqAttempts } = await import('../pyqAttemptService');
+    await expect(listStudentPyqAttempts('student-1')).resolves.toEqual(rows);
+
+    expect(mockFrom).toHaveBeenCalledWith('pyq_attempts');
+    expect(select).toHaveBeenCalledWith('*');
+    expect(eq).toHaveBeenCalledWith('user_id', 'student-1');
+    expect(orderByAttemptedAt).toHaveBeenCalledWith('attempted_at', { ascending: false });
+    expect(orderById).toHaveBeenCalledWith('id', { ascending: false });
+  });
 });

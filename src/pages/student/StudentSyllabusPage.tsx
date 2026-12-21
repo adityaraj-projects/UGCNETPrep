@@ -27,6 +27,7 @@ import {
 import { Input } from '../../components/ui/input';
 import { Progress } from '../../components/ui/progress';
 import { useAuth } from '../../contexts/AuthContext';
+import { resolveExamPaperNumber } from '../../lib/examPaper';
 import {
   calculateSyllabusAnalytics,
   calculateUnitCompletionPct,
@@ -420,7 +421,7 @@ export function StudentSyllabusPage() {
     return {
       topicId: topic.id,
       unitId: topic.unit_id,
-      paperNumber: paper?.paper_number === 2 ? 2 : 1,
+      paperNumber: resolveExamPaperNumber(paper?.paper_number),
       title: topic.title,
       status: progress?.status ?? 'not_started',
       isWeakFlagged: Boolean(progress?.is_weak_flagged),

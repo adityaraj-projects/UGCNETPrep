@@ -1,5 +1,6 @@
 import type { PyqBulkItem } from '../lib/pyqImport';
 import { requireSupabase } from '../lib/supabase/client';
+import { fetchAllPaginatedRows, runChunkedInQuery } from '../lib/supabase/queryUtils';
 import type { Database, Json, QuestionTypeDb } from '../lib/supabase/types';
 
 export type QuestionRow = Database['public']['Tables']['questions']['Row'];
@@ -35,6 +36,86 @@ export const SAFE_OPTION_PUBLIC_COLS =
   'id, question_id, option_label, option_text, sort_order, created_at, updated_at';
 export const SAFE_PYQ_PUBLIC_COLS =
   'id, question_id, exam_cycle_id, exam_year, shift_label, question_paper_code, official_question_number, created_at, updated_at';
+
+export interface StudentPyqSummaryMeta {
+  questionId: string;
+  paperId: string;
+  unitId: string | null;
+  topicId: string | null;
+  examYear: number;
+}
+
+export const SAFE_PYQ_SUMMARY_QUESTION_COLS = 'id, paper_id, unit_id, topic_id, status';
+export const SAFE_PYQ_SUMMARY_META_COLS = 'question_id, exam_year';
+
+export async function listStudentPyqSummaryMeta(
+  signal?: AbortSignal,
+): Promise<StudentPyqSummaryMeta[]> {
+  const client = requireSupabase();
+
+  const pyqRows = await fetchAllPaginatedRows<{ question_id: string; exam_year: number }>(
+    async (offset, limit, abortSignal) => {
+      let query = client
+        .from('previous_year_questions')
+        .select(SAFE_PYQ_SUMMARY_META_COLS, { count: 'exact' })
+        .order('question_id', { ascending: true })
+        .range(offset, offset + limit - 1);
+      if (abortSignal) {
+        query = query.abortSignal(abortSignal);
+      }
+      const { data, count, error } = await query;
+      if (error) throw new Error(error.message);
+      return { rows: data ?? [], count };
+    },
+    {
+      getRowIdentity: (row) => row.question_id,
+      signal,
+    },
+  );
+
+  if (pyqRows.length === 0) return [];
+
+  const pyqYearByQId = new Map(pyqRows.map((p) => [p.question_id, p.exam_year]));
+  const qIds = pyqRows.map((p) => p.question_id);
+
+  const publishedQuestions = await runChunkedInQuery<{
+    id: string;
+    paper_id: string;
+    unit_id: string | null;
+    topic_id: string | null;
+    status: string;
+  }>(
+    qIds,
+    async (chunk, abortSignal) => {
+      let query = client
+        .from('questions')
+        .select(SAFE_PYQ_SUMMARY_QUESTION_COLS)
+        .eq('status', 'published')
+        .in('id', chunk);
+      if (abortSignal) {
+        query = query.abortSignal(abortSignal);
+      }
+      const { data, error } = await query;
+      if (error) throw new Error(error.message);
+      return (data ?? []) as Array<{
+        id: string;
+        paper_id: string;
+        unit_id: string | null;
+        topic_id: string | null;
+        status: string;
+      }>;
+    },
+    { signal },
+  );
+
+  return publishedQuestions.map((q) => ({
+    questionId: q.id,
+    paperId: q.paper_id,
+    unitId: q.unit_id,
+    topicId: q.topic_id,
+    examYear: pyqYearByQId.get(q.id) ?? 0,
+  }));
+}
 
 export async function listStudentPyqs(): Promise<StudentPyqRecord[]> {
   const client = requireSupabase();

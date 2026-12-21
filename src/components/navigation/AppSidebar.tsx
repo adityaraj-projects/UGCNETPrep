@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, LogOut } from 'lucide-react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import type { NavItemConfig } from '../../config/navigation';
 import { useAuth } from '../../contexts/AuthContext';
+import { useStudentNotifications } from '../../hooks/useStudentNotifications';
 import { cn } from '../../lib/utils';
 import type { ActiveWorkspace } from '../../types/domain';
 import { BrandLogo } from '../common/BrandLogo';
@@ -25,6 +26,7 @@ export function AppSidebar({
   onItemSelect,
 }: AppSidebarProps) {
   const { user, signOut } = useAuth();
+  const { unreadCount } = useStudentNotifications();
   const navigate = useNavigate();
 
   const groups = items.reduce<Record<string, NavItemConfig[]>>((acc, item) => {
@@ -34,9 +36,12 @@ export function AppSidebar({
     return acc;
   }, {});
 
-  const handleSignOut = () => {
-    signOut();
-    navigate('/login');
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+    } finally {
+      navigate('/login');
+    }
   };
 
   return (
@@ -95,10 +100,18 @@ export function AppSidebar({
                     {!collapsed && (
                       <>
                         <span className="flex-1 truncate">{item.label}</span>
-                        {item.badge && (
-                          <Badge variant={workspace === 'admin' ? 'amber' : 'indigo'}>
-                            {item.badge}
-                          </Badge>
+                        {workspace === 'student' && item.id === 'student-notifications' ? (
+                          unreadCount > 0 && (
+                            <Badge variant="indigo" aria-label={`${unreadCount} unread notifications`}>
+                              {unreadCount}
+                            </Badge>
+                          )
+                        ) : (
+                          item.badge && (
+                            <Badge variant={workspace === 'admin' ? 'amber' : 'indigo'}>
+                              {item.badge}
+                            </Badge>
+                          )
                         )}
                       </>
                     )}

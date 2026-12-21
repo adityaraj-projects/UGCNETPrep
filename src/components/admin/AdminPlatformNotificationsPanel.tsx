@@ -29,7 +29,7 @@ import {
   deletePlatformNotification,
   listAllNotificationsAdmin,
   updatePlatformNotification,
-  type NotificationRow,
+  type AdminNotificationRow,
 } from '../../services/notificationService';
 import type { VerificationStatus } from '../../types/domain';
 import { PaginationBar } from './AdminCrudFeedback';
@@ -57,8 +57,8 @@ export function AdminPlatformNotificationsPanel({
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState<NotificationRow | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<NotificationRow | null>(null);
+  const [editing, setEditing] = useState<AdminNotificationRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdminNotificationRow | null>(null);
 
   const query = useQuery({
     queryKey: ['admin', 'platform_notifications'],
@@ -121,7 +121,7 @@ export function AdminPlatformNotificationsPanel({
   });
 
   const archiveMutation = useMutation({
-    mutationFn: (row: NotificationRow) =>
+    mutationFn: (row: AdminNotificationRow) =>
       updatePlatformNotification(row.id, {
         content_status: row.content_status === 'archived' ? 'published' : 'archived',
       }),
@@ -143,7 +143,7 @@ export function AdminPlatformNotificationsPanel({
     onError: (err: Error) => onError(err.message),
   });
 
-  const openModal = (row?: NotificationRow) => {
+  const openModal = (row?: AdminNotificationRow) => {
     setEditing(row ?? null);
     form.reset({
       exam_cycle_id: row?.exam_cycle_id ?? '',

@@ -1,4 +1,6 @@
 import type { MockTestModeDb, TestAttemptStatusDb } from './supabase/types';
+import { formatPaperDisplayLabel } from './examPaper';
+import type { ExamPaperCode } from './examPaper';
 
 export const MIN_MOCK_ATTEMPTS_FOR_WEAK_TOPIC = 5;
 export const MOCK_WEAK_TOPIC_ACCURACY_THRESHOLD_PCT = 60;
@@ -33,7 +35,7 @@ export interface MockAttemptSummaryRow {
   incorrectCount: number;
   unattemptedCount: number;
   accuracyPct: number;
-  percentagePct: number;
+  percentagePct: number | null;
   timeSpentSeconds: number;
   sectionBreakdown: MockSectionBreakdownItem[];
 }
@@ -42,6 +44,7 @@ export interface MockAnswerMetricRow {
   attemptId: string;
   questionId: string;
   paperId: string;
+  paperCode: ExamPaperCode | null;
   paperLabel: string;
   unitId: string | null;
   unitLabel: string | null;
@@ -55,9 +58,9 @@ export interface MockAnswerMetricRow {
 
 export interface MockAnalyticsSummary {
   completedAttemptsCount: number;
-  averagePercentagePct: number;
+  averagePercentagePct: number | null;
   averageAccuracyPct: number;
-  bestPercentagePct: number;
+  bestPercentagePct: number | null;
   scoreDeltaPct: number | null;
   averageTimePerQuestionSec: number;
   avgCorrectResponseTimeSec: number;
@@ -65,7 +68,7 @@ export interface MockAnalyticsSummary {
   scoreTrend: {
     label: string;
     mockTitle: string;
-    percentagePct: number;
+    percentagePct: number | null;
     accuracyPct: number;
     totalScore: number;
     maxMarks: number;
@@ -103,21 +106,28 @@ export function computeMockAnalytics(params: {
   answers: MockAnswerMetricRow[];
 }): MockAnalyticsSummary {
   const completedAttempts = params.attempts
-    .filter((a) => a.status === 'submitted' || a.status === 'auto_submitted')
-    .sort((a, b) =>
-      (a.submittedAt ?? a.startedAt).localeCompare(b.submittedAt ?? b.startedAt),
-    );
+    .filter(
+      (a): a is MockAttemptSummaryRow & { submittedAt: string } =>
+        (a.status === 'submitted' || a.status === 'auto_submitted') &&
+        typeof a.submittedAt === 'string' &&
+        Number.isFinite(Date.parse(a.submittedAt)),
+    )
+    .sort((a, b) => Date.parse(a.submittedAt) - Date.parse(b.submittedAt));
 
   const completedIds = new Set(completedAttempts.map((a) => a.attemptId));
   const validAnswers = params.answers.filter((ans) => completedIds.has(ans.attemptId) && ans.isAnswered);
 
+  const scoredAttempts = completedAttempts.filter(
+    (attempt): attempt is typeof attempt & { percentagePct: number } =>
+      attempt.percentagePct !== null,
+  );
   const count = completedAttempts.length;
   const averagePercentagePct =
-    count > 0
+    scoredAttempts.length > 0
       ? Math.round(
-          (completedAttempts.reduce((s, a) => s + a.percentagePct, 0) / count) * 100,
+          (scoredAttempts.reduce((s, a) => s + a.percentagePct, 0) / scoredAttempts.length) * 100,
         ) / 100
-      : 0;
+      : null;
   const averageAccuracyPct =
     count > 0
       ? Math.round(
@@ -125,12 +135,14 @@ export function computeMockAnalytics(params: {
         ) / 100
       : 0;
   const bestPercentagePct =
-    count > 0 ? Math.max(...completedAttempts.map((a) => a.percentagePct)) : 0;
+    scoredAttempts.length > 0
+      ? Math.max(...scoredAttempts.map((a) => a.percentagePct))
+      : null;
 
   let scoreDeltaPct: number | null = null;
-  if (completedAttempts.length >= 2) {
-    const prev = completedAttempts[completedAttempts.length - 2].percentagePct;
-    const latest = completedAttempts[completedAttempts.length - 1].percentagePct;
+  if (scoredAttempts.length >= 2) {
+    const prev = scoredAttempts[scoredAttempts.length - 2].percentagePct;
+    const latest = scoredAttempts[scoredAttempts.length - 1].percentagePct;
     scoreDeltaPct = Number((latest - prev).toFixed(2));
   }
 
@@ -141,7 +153,7 @@ export function computeMockAnalytics(params: {
     accuracyPct: a.accuracyPct,
     totalScore: a.totalScore,
     maxMarks: a.maxMarks,
-    submittedAt: a.submittedAt ?? a.startedAt,
+    submittedAt: a.submittedAt,
   }));
 
   // Time management diagnostics
@@ -166,10 +178,12 @@ export function computeMockAnalytics(params: {
   // Paper breakdown
   const paperMap = new Map<string, { attempted: number; correct: number }>();
   for (const ans of validAnswers) {
-    const cur = paperMap.get(ans.paperLabel) ?? { attempted: 0, correct: 0 };
+    if (!ans.paperCode) continue;
+    const paperLabel = formatPaperDisplayLabel(ans.paperCode);
+    const cur = paperMap.get(paperLabel) ?? { attempted: 0, correct: 0 };
     cur.attempted += 1;
     if (ans.isCorrect) cur.correct += 1;
-    paperMap.set(ans.paperLabel, cur);
+    paperMap.set(paperLabel, cur);
   }
   const paperPerformance = Array.from(paperMap.entries()).map(([paperLabel, v]) => ({
     paperLabel,

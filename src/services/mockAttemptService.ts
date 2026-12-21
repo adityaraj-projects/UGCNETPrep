@@ -1,5 +1,8 @@
 import type { MockAnswerMetricRow, MockAttemptSummaryRow, MockSectionBreakdownItem } from '../lib/mockAnalytics';
+import { createExamPaperCodeMap, formatPaperDisplayLabel } from '../lib/examPaper';
+import { getAuthoritativeMockQuestionCount, parseValidMockPercentage } from '../lib/studentDashboard';
 import { requireSupabase } from '../lib/supabase/client';
+import { fetchAllPaginatedRows, runChunkedInQuery } from '../lib/supabase/queryUtils';
 import type { Database, Json, QuestionDifficultyDb, QuestionSourceTypeDb, QuestionTypeDb } from '../lib/supabase/types';
 import type { MockTestRow, MockTestSectionRow } from './mockTestService';
 import type { SafeQuestionOption } from './pyqService';
@@ -39,8 +42,19 @@ export interface MockAttemptDetailBundle {
   mockTest: MockTestRow;
   sections: MockTestSectionRow[];
   questions: MockQuestionItem[];
-  answers: TestAnswerRow[];
+  answers: MockAttemptDetailAnswerRow[];
 }
+
+export type MockAttemptDetailAnswerRow = Pick<
+  TestAnswerRow,
+  | 'question_id'
+  | 'submitted_answer'
+  | 'is_visited'
+  | 'is_answered'
+  | 'is_marked_for_review'
+  | 'is_correct'
+  | 'marks_awarded'
+>;
 
 export interface MockAttemptReviewItem {
   question_id: string;
@@ -52,6 +66,8 @@ export interface MockAttemptReviewItem {
 
 const SAFE_MOCK_QUESTION_COLS =
   'id, paper_id, subject_id, unit_id, topic_id, subtopic_id, question_type, source_type, stem, secondary_stem, passage_text, difficulty_level, marks, negative_marks, evaluation_mode, numerical_tolerance, language, source_reference';
+export const SAFE_TEST_ANSWER_DETAIL_COLS =
+  'question_id, submitted_answer, is_visited, is_answered, is_marked_for_review, is_correct, marks_awarded';
 
 export async function startMockAttemptRpc(mockTestId: string): Promise<{
   attempt: TestAttemptRow;
@@ -121,7 +137,10 @@ export async function fetchMockAttemptDetail(attemptId: string): Promise<MockAtt
       .select('*')
       .eq('mock_test_id', attempt.mock_test_id)
       .order('sort_order', { ascending: true }),
-    client.from('test_answers').select('*').eq('attempt_id', attemptId),
+    client
+      .from('test_answers')
+      .select(SAFE_TEST_ANSWER_DETAIL_COLS)
+      .eq('attempt_id', attemptId),
   ]);
 
   if (mockRes.error) throw new Error(mockRes.error.message);
@@ -329,7 +348,7 @@ export async function listStudentMockAttempts(
       incorrectCount: a.incorrect_count,
       unattemptedCount: a.unattempted_count,
       accuracyPct: Number(a.accuracy_pct ?? 0),
-      percentagePct: Number(a.percentage_pct ?? 0),
+      percentagePct: parseValidMockPercentage(a.percentage_pct),
       timeSpentSeconds: a.time_spent_seconds,
       sectionBreakdown: Array.isArray(a.section_breakdown)
         ? (a.section_breakdown as unknown as MockSectionBreakdownItem[])
@@ -354,7 +373,7 @@ export async function listStudentMockAnswersWithMeta(
 
   const { data: answers, error: ansErr } = await client
     .from('test_answers')
-    .select('*')
+    .select(SAFE_TEST_ANSWER_SUMMARY_COLS)
     .in('attempt_id', attemptIds)
     .eq('is_answered', true)
     .not('is_correct', 'is', null);
@@ -366,28 +385,30 @@ export async function listStudentMockAnswersWithMeta(
 
   const [qRes, papersRes, unitsRes, topicsRes] = await Promise.all([
     client.from('questions').select('id, paper_id, unit_id, topic_id').in('id', qIds),
-    client.from('papers').select('id, title'),
+    client.from('papers').select('id, paper_number'),
     client.from('syllabus_units').select('id, unit_number, title'),
     client.from('syllabus_topics').select('id, title'),
   ]);
   if (qRes.error) throw new Error(qRes.error.message);
+  if (papersRes.error) throw new Error(papersRes.error.message);
 
   const qMap = new Map((qRes.data ?? []).map((q) => [q.id, q]));
-  const paperMap = new Map((papersRes.data ?? []).map((p) => [p.id, p.title]));
+  const paperCodeMap = createExamPaperCodeMap(papersRes.data ?? []);
   const unitMap = new Map(
     (unitsRes.data ?? []).map((u) => [u.id, `Unit ${u.unit_number}: ${u.title}`]),
   );
   const topicMap = new Map((topicsRes.data ?? []).map((t) => [t.id, t.title]));
 
   return list
-    .map((ans) => {
+    .map((ans): MockAnswerMetricRow | null => {
       const q = qMap.get(ans.question_id);
       if (!q) return null;
       return {
         attemptId: ans.attempt_id,
         questionId: ans.question_id,
         paperId: q.paper_id,
-        paperLabel: paperMap.get(q.paper_id) ?? 'Paper',
+        paperCode: paperCodeMap.get(q.paper_id) ?? null,
+        paperLabel: formatPaperDisplayLabel(paperCodeMap.get(q.paper_id)),
         unitId: q.unit_id,
         unitLabel: q.unit_id ? (unitMap.get(q.unit_id) ?? 'Unit') : null,
         topicId: q.topic_id,
@@ -399,4 +420,347 @@ export async function listStudentMockAnswersWithMeta(
       } satisfies MockAnswerMetricRow;
     })
     .filter((row): row is MockAnswerMetricRow => Boolean(row));
+}
+
+export const SAFE_TEST_ATTEMPT_SUMMARY_COLS =
+  'id, mock_test_id, status, attempt_number, started_at, submitted_at, total_score, max_marks, attempted_count, correct_count, incorrect_count, unattempted_count, accuracy_pct, percentage_pct, time_spent_seconds, pattern_snapshot, section_breakdown';
+export const SAFE_TEST_ANSWER_SUMMARY_COLS =
+  'attempt_id, question_id, is_answered, is_correct, marks_awarded, response_time_seconds';
+
+const KNOWN_MOCK_MODES = new Set([
+  'paper_1',
+  'paper_2',
+  'full_length',
+  'unit_test',
+  'topic_test',
+  'pyq_mock',
+  'custom',
+]);
+
+function normalizeMockStatus(raw: unknown): 'published' | 'draft' | 'archived' | 'unknown' {
+  if (raw === 'published' || raw === 'draft' || raw === 'archived') {
+    return raw;
+  }
+  return 'unknown';
+}
+
+export interface StudentMockAttemptDashboardSummary extends Omit<MockAttemptSummaryRow, 'testMode'> {
+  testMode: MockAttemptSummaryRow['testMode'];
+  resolvedTestMode: MockAttemptSummaryRow['testMode'] | 'unknown';
+  mockStatus: 'published' | 'draft' | 'archived' | 'unknown';
+  patternSnapshot: Record<string, unknown> | null;
+  authoritativeQuestionCount: number | null;
+  validatedPercentagePct: number | null;
+}
+
+export async function listStudentMockAttemptSummaries(
+  userId: string,
+  signal?: AbortSignal,
+): Promise<StudentMockAttemptDashboardSummary[]> {
+  const client = requireSupabase();
+
+  const attempts = await fetchAllPaginatedRows<
+    Pick<
+      TestAttemptRow,
+      | 'id'
+      | 'mock_test_id'
+      | 'status'
+      | 'attempt_number'
+      | 'started_at'
+      | 'submitted_at'
+      | 'total_score'
+      | 'max_marks'
+      | 'attempted_count'
+      | 'correct_count'
+      | 'incorrect_count'
+      | 'unattempted_count'
+      | 'accuracy_pct'
+      | 'percentage_pct'
+      | 'time_spent_seconds'
+      | 'pattern_snapshot'
+      | 'section_breakdown'
+    >
+  >(
+    async (offset, limit, abortSignal) => {
+      let query = client
+        .from('test_attempts')
+        .select(SAFE_TEST_ATTEMPT_SUMMARY_COLS, { count: 'exact' })
+        .eq('user_id', userId)
+        .order('started_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(offset, offset + limit - 1);
+      if (abortSignal) {
+        query = query.abortSignal(abortSignal);
+      }
+      const { data, count, error } = await query;
+      if (error) throw new Error(error.message);
+      return { rows: (data ?? []) as any[], count };
+    },
+    { signal },
+  );
+
+  if (attempts.length === 0) return [];
+
+  // Scope mock_tests lookup strictly to the student's own attempted mock IDs (preserving archived history).
+  const ownAttemptMockIds = Array.from(new Set(attempts.map((a) => a.mock_test_id)));
+  const mocks = await runChunkedInQuery<
+    Pick<MockTestRow, 'id' | 'title' | 'test_mode' | 'status'>
+  >(
+    ownAttemptMockIds,
+    async (chunk, abortSignal) => {
+      let query = client.from('mock_tests').select('id, title, test_mode, status').in('id', chunk);
+      if (abortSignal) {
+        query = query.abortSignal(abortSignal);
+      }
+      const { data, error } = await query;
+      if (error) throw new Error(error.message);
+      return (data ?? []) as Array<Pick<MockTestRow, 'id' | 'title' | 'test_mode' | 'status'>>;
+    },
+    { signal },
+  );
+
+  const mockMap = new Map(mocks.map((m) => [m.id, m]));
+
+  return attempts.map((a) => {
+    const m = mockMap.get(a.mock_test_id);
+    const snap =
+      a.pattern_snapshot && typeof a.pattern_snapshot === 'object'
+        ? (a.pattern_snapshot as Record<string, unknown>)
+        : null;
+    const rawSnapshotTitle =
+      typeof snap?.title === 'string' && snap.title.trim() ? snap.title.trim() : null;
+    const rawMode = m?.test_mode ?? (typeof snap?.test_mode === 'string' ? snap.test_mode : null);
+    const resolvedTestMode: MockAttemptSummaryRow['testMode'] | 'unknown' =
+      rawMode && KNOWN_MOCK_MODES.has(rawMode)
+        ? (rawMode as MockAttemptSummaryRow['testMode'])
+        : 'unknown';
+
+    const breakdown = Array.isArray(a.section_breakdown)
+      ? (a.section_breakdown as unknown as MockSectionBreakdownItem[])
+      : [];
+    const authoritativeQuestionCount = getAuthoritativeMockQuestionCount({
+      correctCount: a.correct_count,
+      incorrectCount: a.incorrect_count,
+      unattemptedCount: a.unattempted_count,
+      sectionBreakdown: breakdown,
+    });
+    const validatedPercentagePct = parseValidMockPercentage(a.percentage_pct);
+    const mockStatus = normalizeMockStatus(m?.status);
+
+    return {
+      attemptId: a.id,
+      mockTestId: a.mock_test_id,
+      mockTitle: m?.title ?? rawSnapshotTitle ?? 'Historical Mock Attempt',
+      testMode: resolvedTestMode === 'unknown' ? 'custom' : resolvedTestMode,
+      resolvedTestMode,
+      mockStatus,
+      patternSnapshot: snap,
+      attemptNumber: a.attempt_number,
+      status: a.status,
+      startedAt: a.started_at,
+      submittedAt: a.submitted_at,
+      totalScore: Number(a.total_score ?? 0),
+      maxMarks: Number(a.max_marks ?? 0),
+      attemptedCount: a.attempted_count,
+      correctCount: a.correct_count,
+      incorrectCount: a.incorrect_count,
+      unattemptedCount: a.unattempted_count,
+      accuracyPct: Number(a.accuracy_pct ?? 0),
+      percentagePct: validatedPercentagePct,
+      timeSpentSeconds: a.time_spent_seconds,
+      sectionBreakdown: breakdown,
+      authoritativeQuestionCount,
+      validatedPercentagePct,
+    };
+  });
+}
+
+export interface StudentMockAnswerDashboardMetric extends MockAnswerMetricRow {
+  attemptStatus: string;
+  testMode: string | null;
+  timestampIso: string;
+}
+
+export async function listStudentMockAnswerMetrics(
+  userId: string,
+  signal?: AbortSignal,
+): Promise<StudentMockAnswerDashboardMetric[]> {
+  const client = requireSupabase();
+
+  const finalizedAttempts = await fetchAllPaginatedRows<{
+    id: string;
+    mock_test_id: string;
+    status: string;
+    submitted_at: string | null;
+    pattern_snapshot: Record<string, unknown> | null;
+  }>(
+    async (offset, limit, abortSignal) => {
+      let query = client
+        .from('test_attempts')
+        .select('id, mock_test_id, status, submitted_at, pattern_snapshot', { count: 'exact' })
+        .eq('user_id', userId)
+        .in('status', ['submitted', 'auto_submitted'])
+        .order('started_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(offset, offset + limit - 1);
+      if (abortSignal) {
+        query = query.abortSignal(abortSignal);
+      }
+      const { data, count, error } = await query;
+      if (error) throw new Error(error.message);
+      return {
+        rows: (data ?? []) as Array<{
+          id: string;
+          mock_test_id: string;
+          status: string;
+          submitted_at: string | null;
+          pattern_snapshot: Record<string, unknown> | null;
+        }>,
+        count,
+      };
+    },
+    { signal },
+  );
+
+  // Require valid finite submitted_at; NEVER substitute started_at (P70-IR-06)
+  const timestampedAttempts = finalizedAttempts.filter(
+    (att) => typeof att.submitted_at === 'string' && Number.isFinite(Date.parse(att.submitted_at)),
+  );
+  if (timestampedAttempts.length === 0) return [];
+
+  const ownMockIds = Array.from(new Set(timestampedAttempts.map((a) => a.mock_test_id)));
+  const mocks = await runChunkedInQuery<Pick<MockTestRow, 'id' | 'test_mode' | 'status'>>(
+    ownMockIds,
+    async (chunk, abortSignal) => {
+      let query = client.from('mock_tests').select('id, test_mode, status').in('id', chunk);
+      if (abortSignal) {
+        query = query.abortSignal(abortSignal);
+      }
+      const { data, error } = await query;
+      if (error) throw new Error(error.message);
+      return (data ?? []) as Array<Pick<MockTestRow, 'id' | 'test_mode' | 'status'>>;
+    },
+    { signal },
+  );
+  const mockModeMap = new Map(mocks.map((m) => [m.id, m.test_mode]));
+
+  const attemptMetaMap = new Map(timestampedAttempts.map((a) => [a.id, a]));
+  const attemptIds = timestampedAttempts.map((a) => a.id);
+
+  const answers = await runChunkedInQuery<
+    Pick<
+      TestAnswerRow,
+      | 'attempt_id'
+      | 'question_id'
+      | 'is_answered'
+      | 'is_correct'
+      | 'marks_awarded'
+      | 'response_time_seconds'
+    >
+  >(
+    attemptIds,
+    async (chunk, abortSignal) => {
+      let query = client
+        .from('test_answers')
+        .select(SAFE_TEST_ANSWER_SUMMARY_COLS)
+        .in('attempt_id', chunk)
+        .eq('is_answered', true)
+        .not('is_correct', 'is', null);
+      if (abortSignal) {
+        query = query.abortSignal(abortSignal);
+      }
+      const { data, error } = await query;
+      if (error) throw new Error(error.message);
+      return (data ?? []) as Array<
+        Pick<
+          TestAnswerRow,
+          | 'attempt_id'
+          | 'question_id'
+          | 'is_answered'
+          | 'is_correct'
+          | 'marks_awarded'
+          | 'response_time_seconds'
+        >
+      >;
+    },
+    { signal },
+  );
+
+  const qIds = Array.from(new Set(answers.map((a) => a.question_id)));
+  if (qIds.length === 0) return [];
+
+  const [questions, papersRes, unitsRes, topicsRes] = await Promise.all([
+    runChunkedInQuery<{
+      id: string;
+      paper_id: string;
+      unit_id: string | null;
+      topic_id: string | null;
+    }>(
+      qIds,
+      async (chunk, abortSignal) => {
+        let query = client
+          .from('questions')
+          .select('id, paper_id, unit_id, topic_id')
+          .in('id', chunk);
+        if (abortSignal) {
+          query = query.abortSignal(abortSignal);
+        }
+        const { data, error } = await query;
+        if (error) throw new Error(error.message);
+        return (data ?? []) as Array<{
+          id: string;
+          paper_id: string;
+          unit_id: string | null;
+          topic_id: string | null;
+        }>;
+      },
+      { signal },
+    ),
+    client.from('papers').select('id, paper_number'),
+    client.from('syllabus_units').select('id, unit_number, title'),
+    client.from('syllabus_topics').select('id, title'),
+  ]);
+
+  if (papersRes.error) throw new Error(papersRes.error.message);
+  if (unitsRes.error) throw new Error(unitsRes.error.message);
+  if (topicsRes.error) throw new Error(topicsRes.error.message);
+
+  const qMap = new Map(questions.map((q) => [q.id, q]));
+  const paperCodeMap = createExamPaperCodeMap(papersRes.data ?? []);
+  const unitMap = new Map(
+    (unitsRes.data ?? []).map((u) => [u.id, `Unit ${u.unit_number}: ${u.title}`]),
+  );
+  const topicMap = new Map((topicsRes.data ?? []).map((t) => [t.id, t.title]));
+
+  return answers
+    .map((ans): StudentMockAnswerDashboardMetric | null => {
+      const q = qMap.get(ans.question_id);
+      const att = attemptMetaMap.get(ans.attempt_id);
+      if (!q || !att || !att.submitted_at) return null;
+      const snap = att.pattern_snapshot;
+      const mode =
+        mockModeMap.get(att.mock_test_id) ??
+        (snap && typeof snap.test_mode === 'string' ? snap.test_mode : null);
+      if (mode === 'pyq_mock') return null;
+
+      return {
+        attemptId: ans.attempt_id,
+        attemptStatus: att.status,
+        testMode: mode,
+        timestampIso: att.submitted_at,
+        questionId: ans.question_id,
+        paperId: q.paper_id,
+        paperCode: paperCodeMap.get(q.paper_id) ?? null,
+        paperLabel: formatPaperDisplayLabel(paperCodeMap.get(q.paper_id)),
+        unitId: q.unit_id,
+        unitLabel: q.unit_id ? (unitMap.get(q.unit_id) ?? 'Unit') : null,
+        topicId: q.topic_id,
+        topicLabel: q.topic_id ? (topicMap.get(q.topic_id) ?? 'Topic') : null,
+        isAnswered: ans.is_answered,
+        isCorrect: Boolean(ans.is_correct),
+        marksAwarded: Number(ans.marks_awarded ?? 0),
+        responseTimeSeconds: ans.response_time_seconds,
+      } satisfies StudentMockAnswerDashboardMetric;
+    })
+    .filter((row): row is StudentMockAnswerDashboardMetric => Boolean(row));
 }

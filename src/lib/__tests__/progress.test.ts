@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   calculateDailyTargetSummary,
   calculateOverallPreparationSummary,
+  calculateSyllabusAnalytics,
   calculateWeightedTopicProgress,
 } from '../progress';
 import type { DailyTargetItem, PaperProgressMetrics } from '../../types/domain';
@@ -68,6 +69,47 @@ describe('progress calculation engine', () => {
     expect(summary.overallReadinessPct).toBe(55);
     expect(summary.totalPyqsSolved).toBe(300);
     expect(summary.totalPyqs).toBe(900);
+  });
+
+  it('keeps unresolved syllabus topics in overall progress without assigning them to a paper', () => {
+    const summary = calculateSyllabusAnalytics([
+      {
+        topicId: 'p1-completed',
+        unitId: 'u1',
+        paperNumber: 1,
+        title: 'Paper 1 topic',
+        status: 'completed',
+        isWeakFlagged: false,
+        completedAt: null,
+        lastRevisedAt: null,
+      },
+      {
+        topicId: 'p2-pending',
+        unitId: 'u2',
+        paperNumber: 2,
+        title: 'Paper 2 topic',
+        status: 'not_started',
+        isWeakFlagged: false,
+        completedAt: null,
+        lastRevisedAt: null,
+      },
+      {
+        topicId: 'unresolved-completed',
+        unitId: 'u3',
+        paperNumber: null,
+        title: 'Unresolved paper topic',
+        status: 'completed',
+        isWeakFlagged: false,
+        completedAt: null,
+        lastRevisedAt: null,
+      },
+    ]);
+
+    expect(summary.totalTopics).toBe(3);
+    expect(summary.paper1CompletionPct).toBe(100);
+    expect(summary.paper2CompletionPct).toBe(0);
+    expect(summary.overallSyllabusPct).toBe(67);
+    expect(summary.formulaDescription).toContain('unresolved topics remain in the equal-weight overall');
   });
 
   it('summarizes daily study targets accurately', () => {

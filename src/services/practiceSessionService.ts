@@ -1,5 +1,8 @@
 import type { PracticeAnswerMetricRow } from '../lib/practiceAnalytics';
+import { createExamPaperCodeMap, formatPaperDisplayLabel, type ExamPaperCode } from '../lib/examPaper';
+import { resolvePracticeEventTimestampIso } from '../lib/studentDashboard';
 import { requireSupabase } from '../lib/supabase/client';
+import { fetchAllPaginatedRows, runChunkedInQuery } from '../lib/supabase/queryUtils';
 import type {
   Database,
   Json,
@@ -337,7 +340,7 @@ export async function listStudentPracticeAnswersWithMeta(
 
   const { data: answers, error: ansErr } = await client
     .from('practice_session_answers')
-    .select('*')
+    .select(SAFE_PRACTICE_ANSWER_METRIC_COLS)
     .eq('user_id', userId)
     .in('session_id', validSessionIds)
     .eq('is_answered', true)
@@ -353,27 +356,33 @@ export async function listStudentPracticeAnswersWithMeta(
       .from('questions')
       .select('id, paper_id, unit_id, topic_id, difficulty_level, question_type, marks')
       .in('id', qIds),
-    client.from('papers').select('id, title'),
+    client.from('papers').select('id, paper_number'),
     client.from('syllabus_units').select('id, unit_number, title'),
     client.from('syllabus_topics').select('id, title'),
   ]);
 
   if (qRes.error) throw new Error(qRes.error.message);
+  if (papersRes.error) throw new Error(papersRes.error.message);
+  if (unitsRes.error) throw new Error(unitsRes.error.message);
+  if (topicsRes.error) throw new Error(topicsRes.error.message);
   const qMap = new Map((qRes.data ?? []).map((q) => [q.id, q]));
-  const paperMap = new Map((papersRes.data ?? []).map((p) => [p.id, p.title]));
+  const paperCodeMap = createExamPaperCodeMap(papersRes.data ?? []);
   const unitMap = new Map(
     (unitsRes.data ?? []).map((u) => [u.id, `Unit ${u.unit_number}: ${u.title}`]),
   );
   const topicMap = new Map((topicsRes.data ?? []).map((t) => [t.id, t.title]));
 
   return list
-    .map((ans) => {
+    .map((ans): PracticeAnswerMetricRow | null => {
       const q = qMap.get(ans.question_id);
-      if (!q) return null;
+      const answeredAtMs =
+        typeof ans.answered_at === 'string' ? Date.parse(ans.answered_at) : Number.NaN;
+      if (!q || !Number.isFinite(answeredAtMs)) return null;
       return {
         questionId: ans.question_id,
         paperId: q.paper_id,
-        paperLabel: paperMap.get(q.paper_id) ?? 'Paper',
+        paperCode: paperCodeMap.get(q.paper_id) ?? null,
+        paperLabel: formatPaperDisplayLabel(paperCodeMap.get(q.paper_id)),
         unitId: q.unit_id,
         unitLabel: q.unit_id ? (unitMap.get(q.unit_id) ?? 'Unit') : null,
         topicId: q.topic_id,
@@ -383,7 +392,7 @@ export async function listStudentPracticeAnswersWithMeta(
         isCorrect: Boolean(ans.is_correct),
         marksAwarded: Number(ans.marks_awarded ?? 0),
         maxMarks: Number(q.marks ?? 2),
-        answeredAt: ans.answered_at ?? ans.updated_at,
+        answeredAt: new Date(answeredAtMs).toISOString(),
       } satisfies PracticeAnswerMetricRow;
     })
     .filter((row): row is PracticeAnswerMetricRow => Boolean(row));
@@ -456,4 +465,210 @@ export async function upsertStudentPracticePreferences(
     .single();
   if (error) throw new Error(error.message);
   return data;
+}
+
+export const SAFE_PRACTICE_SESSION_SUMMARY_COLS =
+  'id, status, submitted_at, expires_at, started_at';
+export const SAFE_PRACTICE_ANSWER_SUMMARY_COLS =
+  'session_id, question_id, is_correct, answered_at';
+export const SAFE_PRACTICE_ANSWER_METRIC_COLS =
+  'question_id, is_correct, marks_awarded, answered_at';
+
+export interface StudentPracticeSummaryMeta {
+  sessionsCount: number;
+  activeSessionId: string | null;
+  answers: Array<{
+    sessionId: string;
+    sessionStatus: string;
+    questionId: string;
+    paperId: string;
+    paperCode: ExamPaperCode | null;
+    paperLabel: string;
+    unitId: string | null;
+    unitLabel: string | null;
+    topicId: string | null;
+    topicLabel: string | null;
+    isCorrect: boolean;
+    answeredAt: string | null;
+    submittedAt: string | null;
+    expiresAt: string | null;
+  }>;
+}
+
+export async function listStudentPracticeSummaryMeta(
+  userId: string,
+  signal?: AbortSignal,
+): Promise<StudentPracticeSummaryMeta> {
+  const client = requireSupabase();
+
+  const [finalizedSessions, activeRes] = await Promise.all([
+    fetchAllPaginatedRows<{
+      id: string;
+      status: string;
+      submitted_at: string | null;
+      expires_at: string | null;
+      started_at: string;
+    }>(
+      async (offset, limit, abortSignal) => {
+        let query = client
+          .from('practice_sessions')
+          .select(SAFE_PRACTICE_SESSION_SUMMARY_COLS, { count: 'exact' })
+          .eq('user_id', userId)
+          .in('status', ['submitted', 'expired'])
+          .order('started_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(offset, offset + limit - 1);
+        if (abortSignal) {
+          query = query.abortSignal(abortSignal);
+        }
+        const { data, count, error } = await query;
+        if (error) throw new Error(error.message);
+        return {
+          rows: (data ?? []) as Array<{
+            id: string;
+            status: string;
+            submitted_at: string | null;
+            expires_at: string | null;
+            started_at: string;
+          }>,
+          count,
+        };
+      },
+      { signal },
+    ),
+    client
+      .from('practice_sessions')
+      .select('id')
+      .eq('user_id', userId)
+      .in('status', ['active', 'paused'])
+      .order('started_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
+  if (activeRes.error) throw new Error(activeRes.error.message);
+  const activeSessionId = activeRes.data?.id ?? null;
+
+  if (finalizedSessions.length === 0) {
+    return { sessionsCount: 0, activeSessionId, answers: [] };
+  }
+
+  const sessionMap = new Map(finalizedSessions.map((s) => [s.id, s]));
+  const sessionIds = finalizedSessions.map((s) => s.id);
+
+  const rawAnswers = await runChunkedInQuery<{
+    session_id: string;
+    question_id: string;
+    is_correct: boolean | null;
+    answered_at: string | null;
+  }>(
+    sessionIds,
+    async (chunk, abortSignal) => {
+      let query = client
+        .from('practice_session_answers')
+        .select(SAFE_PRACTICE_ANSWER_SUMMARY_COLS)
+        .eq('user_id', userId)
+        .in('session_id', chunk)
+        .eq('is_answered', true)
+        .not('is_correct', 'is', null);
+      if (abortSignal) {
+        query = query.abortSignal(abortSignal);
+      }
+      const { data, error } = await query;
+      if (error) throw new Error(error.message);
+      return (data ?? []) as Array<{
+        session_id: string;
+        question_id: string;
+        is_correct: boolean | null;
+        answered_at: string | null;
+      }>;
+    },
+    { signal },
+  );
+
+  const qIds = Array.from(new Set(rawAnswers.map((a) => a.question_id)));
+  if (qIds.length === 0) {
+    return { sessionsCount: finalizedSessions.length, activeSessionId, answers: [] };
+  }
+
+  const [questions, papersRes, unitsRes, topicsRes] = await Promise.all([
+    runChunkedInQuery<{
+      id: string;
+      paper_id: string;
+      unit_id: string | null;
+      topic_id: string | null;
+    }>(
+      qIds,
+      async (chunk, abortSignal) => {
+        let query = client
+          .from('questions')
+          .select('id, paper_id, unit_id, topic_id')
+          .in('id', chunk);
+        if (abortSignal) {
+          query = query.abortSignal(abortSignal);
+        }
+        const { data, error } = await query;
+        if (error) throw new Error(error.message);
+        return (data ?? []) as Array<{
+          id: string;
+          paper_id: string;
+          unit_id: string | null;
+          topic_id: string | null;
+        }>;
+      },
+      { signal },
+    ),
+    client.from('papers').select('id, paper_number'),
+    client.from('syllabus_units').select('id, unit_number, title'),
+    client.from('syllabus_topics').select('id, title'),
+  ]);
+
+  if (papersRes.error) throw new Error(papersRes.error.message);
+  if (unitsRes.error) throw new Error(unitsRes.error.message);
+  if (topicsRes.error) throw new Error(topicsRes.error.message);
+
+  const qMap = new Map(questions.map((q) => [q.id, q]));
+  const paperCodeMap = createExamPaperCodeMap(papersRes.data ?? []);
+  const unitMap = new Map(
+    (unitsRes.data ?? []).map((u) => [u.id, `Unit ${u.unit_number}: ${u.title}`]),
+  );
+  const topicMap = new Map((topicsRes.data ?? []).map((t) => [t.id, t.title]));
+
+  const answers = rawAnswers
+    .map((ans) => {
+      const q = qMap.get(ans.question_id);
+      const session = sessionMap.get(ans.session_id);
+      if (!q || !session) return null;
+      // Validate authoritative timestamp strictly per R5-06 (never fallback to updated_at).
+      const resolvedTs = resolvePracticeEventTimestampIso({
+        sessionStatus: session.status,
+        answeredAt: ans.answered_at,
+        submittedAt: session.submitted_at,
+        expiresAt: session.expires_at,
+      });
+      if (!resolvedTs) return null;
+      return {
+        sessionId: ans.session_id,
+        sessionStatus: session.status,
+        questionId: ans.question_id,
+        paperId: q.paper_id,
+        paperCode: paperCodeMap.get(q.paper_id) ?? null,
+        paperLabel: formatPaperDisplayLabel(paperCodeMap.get(q.paper_id)),
+        unitId: q.unit_id,
+        unitLabel: q.unit_id ? (unitMap.get(q.unit_id) ?? 'Unit') : null,
+        topicId: q.topic_id,
+        topicLabel: q.topic_id ? (topicMap.get(q.topic_id) ?? 'Topic') : null,
+        isCorrect: Boolean(ans.is_correct),
+        answeredAt: ans.answered_at,
+        submittedAt: session.submitted_at,
+        expiresAt: session.expires_at,
+      };
+    })
+    .filter((row): row is NonNullable<typeof row> => Boolean(row));
+
+  return {
+    sessionsCount: finalizedSessions.length,
+    activeSessionId,
+    answers,
+  };
 }

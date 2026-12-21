@@ -89,7 +89,7 @@ export interface DailyTargetItem {
 export interface ContinueLearningItem {
   id: string;
   title: string;
-  paper: 'Paper 1' | 'Paper 2';
+  paper: 'Paper 1' | 'Paper 2' | 'Unassigned';
   unitName: string;
   topicName: string;
   resourceType: 'video' | 'notes' | 'pyq';
@@ -115,16 +115,17 @@ export interface MockTestResultSummary {
   attemptedAt: string;
   score: number;
   maxScore: number;
-  accuracyPct: number;
+  percentagePct: number | null;
   percentileEstimateLabel: string;
   timeTakenMinutes: number;
+  mockStatus?: 'published' | 'draft' | 'archived' | 'unknown';
 }
 
 export interface WeakTopicItem {
   id: string;
   topicName: string;
   unitName: string;
-  paper: 'Paper 1' | 'Paper 2';
+  paper: 'Paper 1' | 'Paper 2' | 'Unassigned';
   accuracyPct: number;
   attemptsCount: number;
   recommendedAction: string;

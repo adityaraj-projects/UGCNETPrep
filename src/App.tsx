@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { AuthQueryCacheBoundary } from './components/auth/AuthQueryCacheBoundary';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AuthProvider } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
@@ -87,8 +88,9 @@ function RouteLoadingFallback() {
 
 export function AppRoutes() {
   return (
-    <Suspense fallback={<RouteLoadingFallback />}>
-      <Routes>
+    <AuthQueryCacheBoundary gateChildren={false}>
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <Routes>
         {/* Public Portal */}
         <Route element={<PublicLayout />}>
           <Route path="/" element={<LandingPage />} />
@@ -155,6 +157,7 @@ export function AppRoutes() {
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Suspense>
+    </AuthQueryCacheBoundary>
   );
 }
 

@@ -1,8 +1,18 @@
 import { requireSupabase } from '../lib/supabase/client';
+import { fetchAllPaginatedRows } from '../lib/supabase/queryUtils';
 import type { Database, Json } from '../lib/supabase/types';
 
 export type PyqAttemptRow = Database['public']['Tables']['pyq_attempts']['Row'];
 export type PyqBookmarkRow = Database['public']['Tables']['pyq_bookmarks']['Row'];
+
+export const SAFE_PYQ_ATTEMPT_SUMMARY_COLS = 'id, question_id, is_correct, attempted_at';
+
+export interface PyqAttemptSummaryRow {
+  id: string;
+  question_id: string;
+  is_correct: boolean;
+  attempted_at: string;
+}
 
 export interface PyqSubmissionResult {
   attempt_id: string;
@@ -49,9 +59,35 @@ export async function listStudentPyqAttempts(userId: string): Promise<PyqAttempt
     .from('pyq_attempts')
     .select('*')
     .eq('user_id', userId)
-    .order('attempted_at', { ascending: false });
+    .order('attempted_at', { ascending: false })
+    .order('id', { ascending: false });
   if (error) throw new Error(error.message);
   return data ?? [];
+}
+
+export async function listStudentPyqAttemptSummaries(
+  userId: string,
+  signal?: AbortSignal,
+): Promise<PyqAttemptSummaryRow[]> {
+  const client = requireSupabase();
+  return fetchAllPaginatedRows<PyqAttemptSummaryRow>(
+    async (offset, limit, abortSignal) => {
+      let query = client
+        .from('pyq_attempts')
+        .select(SAFE_PYQ_ATTEMPT_SUMMARY_COLS, { count: 'exact' })
+        .eq('user_id', userId)
+        .order('attempted_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(offset, offset + limit - 1);
+      if (abortSignal) {
+        query = query.abortSignal(abortSignal);
+      }
+      const { data, count, error } = await query;
+      if (error) throw new Error(error.message);
+      return { rows: (data ?? []) as PyqAttemptSummaryRow[], count };
+    },
+    { signal },
+  );
 }
 
 export async function listStudentPyqBookmarks(userId: string): Promise<PyqBookmarkRow[]> {

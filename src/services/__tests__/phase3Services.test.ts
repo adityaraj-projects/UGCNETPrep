@@ -112,6 +112,109 @@ describe('Phase 3 Supabase services (mocked client)', () => {
     );
   });
 
+  it('uses explicit notification and user-notification columns for admin and student reads', async () => {
+    const {
+      createPlatformNotification,
+      listAllNotificationsAdmin,
+      listStudentNotificationsWithReadState,
+      updatePlatformNotification,
+    } = await import('../notificationService');
+    const selections: Array<{ table: string; columns: string }> = [];
+    const filters: Array<{ table: string; column: string; value: unknown }> = [];
+    const notification = {
+      id: 'notif-1',
+      exam_cycle_id: null,
+      title: 'Schedule update',
+      message: 'A schedule notice',
+      category: 'exam_update',
+      verification_status: 'educational_guidance',
+      content_status: 'published',
+      source_label: null,
+      target_audience: 'all_students',
+      scheduled_for: null,
+      expires_at: null,
+      created_at: '2026-12-19T00:00:00.000Z',
+    };
+    const userNotification = {
+      id: 'user-notif-1',
+      user_id: 'student-1',
+      notification_id: 'notif-1',
+      is_read: true,
+      read_at: '2026-12-19T01:00:00.000Z',
+      is_archived: false,
+      created_at: '2026-12-19T00:00:00.000Z',
+    };
+    const rowsByTable: Record<string, unknown[]> = {
+      notifications: [notification],
+      user_notifications: [userNotification],
+    };
+
+    mockFrom.mockImplementation((table: string) => {
+      const query: any = {
+        select: (columns: string) => {
+          selections.push({ table, columns });
+          return query;
+        },
+        insert: () => query,
+        update: () => query,
+        eq: (column: string, value: unknown) => {
+          filters.push({ table, column, value });
+          return query;
+        },
+        or: () => query,
+        order: () => query,
+        range: () => query,
+        abortSignal: () => query,
+        single: () => Promise.resolve({ data: rowsByTable[table]?.[0] ?? null, error: null }),
+        then: (resolve: (value: unknown) => void, reject?: (reason: unknown) => void) =>
+          Promise.resolve({
+            data: rowsByTable[table] ?? [],
+            count: (rowsByTable[table] ?? []).length,
+            error: null,
+          }).then(resolve, reject),
+      };
+      return query;
+    });
+
+    const adminRows = await listAllNotificationsAdmin();
+    const created = await createPlatformNotification({
+      title: notification.title,
+      message: notification.message,
+      category: notification.category,
+    });
+    const updated = await updatePlatformNotification('notif-1', { content_status: 'archived' });
+    const studentRows = await listStudentNotificationsWithReadState('student-1');
+
+    expect(adminRows[0].title).toBe(notification.title);
+    expect(created.id).toBe('notif-1');
+    expect(updated.content_status).toBe('published');
+    expect(studentRows).toMatchObject([
+      { notification: { id: 'notif-1' }, isRead: true, readAt: userNotification.read_at },
+    ]);
+
+    const notificationSelections = selections.filter((item) => item.table === 'notifications');
+    const userNotificationSelections = selections.filter(
+      (item) => item.table === 'user_notifications',
+    );
+    expect(notificationSelections.map((item) => item.columns)).toContain(
+      'id, exam_cycle_id, title, message, category, verification_status, content_status, source_label, target_audience, scheduled_for, expires_at',
+    );
+    expect(notificationSelections.map((item) => item.columns)).toContain(
+      'id, title, message, category, verification_status, source_label, target_audience, content_status, scheduled_for, expires_at, created_at',
+    );
+    expect(userNotificationSelections.map((item) => item.columns)).toEqual([
+      'id, notification_id, is_read, read_at, is_archived, created_at',
+    ]);
+    expect(selections.every(({ columns }) => columns !== '*' && !columns.includes('submitted_answer'))).toBe(
+      true,
+    );
+    expect(filters).toContainEqual({
+      table: 'user_notifications',
+      column: 'user_id',
+      value: 'student-1',
+    });
+  });
+
   it('switches Paper 2 subject on profiles without touching student progress tables', async () => {
     const { updateOwnProfile } = await import('../profileService');
     mockFrom.mockReturnValue({

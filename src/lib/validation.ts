@@ -173,9 +173,12 @@ export type ExamSubjectFormValues = z.infer<typeof examSubjectSchema>;
 export const syllabusPaperSchema = z.object({
   exam_cycle_id: z.string().uuid('Select an exam cycle'),
   subject_id: z.string().uuid('Select a subject'),
-  paper_number: z.coerce.number().int().refine((n) => n === 1 || n === 2, {
-    message: 'Paper number must be 1 or 2',
-  }),
+  paper_number: z.union([
+    z.coerce.number().int().refine((n) => n === 1 || n === 2, {
+      message: 'Paper number must be 1 or 2',
+    }),
+    z.literal('unresolved'),
+  ]),
   code: z.string().trim().min(2, 'Paper code is required').max(40),
   title: z.string().trim().min(3, 'Paper title is required').max(160),
   description: z.string().trim().max(500).optional().or(z.literal('')),

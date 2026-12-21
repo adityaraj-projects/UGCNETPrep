@@ -543,4 +543,129 @@ describe('Phase 5 Question Bank & Practice Engine Services (mocked client)', () 
     expect(emptyAnalytics).toEqual([]);
     expect(queriedSessionStatuses).toEqual(['submitted', 'expired']);
   });
+
+  it('maps practice answer paper totals only from valid paper numbers and retains unresolved answers overall', async () => {
+    const { listStudentPracticeAnswersWithMeta } = await import('../practiceSessionService');
+    const { computePracticeAnalytics } = await import('../../lib/practiceAnalytics');
+    const resultByTable: Record<string, unknown[]> = {
+      practice_sessions: [{ id: 'session-1' }],
+      practice_session_answers: [
+        { question_id: 'q1', is_correct: true, answered_at: '2026-12-01T10:00:00Z' },
+        { question_id: 'q2', is_correct: false, answered_at: '2026-12-01T10:01:00Z' },
+        { question_id: 'q3', is_correct: false, answered_at: '2026-12-01T10:02:00Z' },
+        { question_id: 'q4', is_correct: true, answered_at: '2026-12-01T10:03:00Z' },
+      ],
+      questions: [
+        { id: 'q1', paper_id: 'p1', unit_id: null, topic_id: 't1', difficulty_level: 'moderate', question_type: 'single_correct', marks: 2 },
+        { id: 'q2', paper_id: 'p2', unit_id: null, topic_id: 't1', difficulty_level: 'moderate', question_type: 'single_correct', marks: 2 },
+        { id: 'q3', paper_id: 'invalid-number', unit_id: null, topic_id: 't1', difficulty_level: 'moderate', question_type: 'single_correct', marks: 2 },
+        { id: 'q4', paper_id: 'unknown-subject-paper', unit_id: null, topic_id: 't1', difficulty_level: 'moderate', question_type: 'single_correct', marks: 2 },
+      ],
+      papers: [
+        { id: 'p1', paper_number: 1 },
+        { id: 'p2', paper_number: 2 },
+        { id: 'invalid-number', paper_number: 7 },
+      ],
+      syllabus_units: [],
+      syllabus_topics: [{ id: 't1', title: 'Topic 1' }],
+    };
+
+    mockFrom.mockImplementation((table: string) => {
+      const chain: any = {
+        select: () => chain,
+        eq: () => chain,
+        in: () => chain,
+        not: () => chain,
+        then: (resolve: (value: unknown) => void, reject?: (reason: unknown) => void) =>
+          Promise.resolve({ data: resultByTable[table] ?? [], error: null }).then(resolve, reject),
+      };
+      return chain;
+    });
+
+    const answers = await listStudentPracticeAnswersWithMeta('student-1');
+    const summary = computePracticeAnalytics({ totalSessions: 1, answers });
+
+    expect(answers.map((answer) => answer.paperCode)).toEqual([
+      'paper_1',
+      'paper_2',
+      null,
+      null,
+    ]);
+    expect(summary.totalAttempted).toBe(4);
+    expect(summary.accuracyPct).toBe(50);
+    expect(summary.byPaper.map((bucket) => bucket.key).sort()).toEqual(['paper_1', 'paper_2']);
+    expect(summary.byTopic[0]).toMatchObject({ attempted: 4, correct: 2 });
+  });
+
+  it('uses only valid answered_at values for practice analytics and never selects updated_at', async () => {
+    const { listStudentPracticeAnswersWithMeta } = await import('../practiceSessionService');
+    const { computePracticeAnalytics } = await import('../../lib/practiceAnalytics');
+    const selectedCols = new Map<string, string>();
+    const resultByTable: Record<string, unknown[]> = {
+      practice_sessions: [{ id: 'session-1' }],
+      practice_session_answers: [
+        {
+          question_id: 'q-valid',
+          is_correct: true,
+          marks_awarded: 2,
+          answered_at: '2026-12-01T10:00:00Z',
+          updated_at: '2026-12-03T10:00:00Z',
+        },
+        {
+          question_id: 'q-missing',
+          is_correct: false,
+          marks_awarded: 0,
+          answered_at: null,
+          updated_at: '2026-12-02T10:00:00Z',
+        },
+        {
+          question_id: 'q-invalid',
+          is_correct: false,
+          marks_awarded: 0,
+          answered_at: 'not-a-date',
+          updated_at: '2026-12-02T11:00:00Z',
+        },
+      ],
+      questions: ['q-valid', 'q-missing', 'q-invalid'].map((id) => ({
+        id,
+        paper_id: 'p1',
+        unit_id: null,
+        topic_id: 't1',
+        difficulty_level: 'moderate',
+        question_type: 'single_correct',
+        marks: 2,
+      })),
+      papers: [{ id: 'p1', paper_number: 1 }],
+      syllabus_units: [],
+      syllabus_topics: [{ id: 't1', title: 'Topic 1' }],
+    };
+
+    mockFrom.mockImplementation((table: string) => {
+      const chain: any = {
+        select: (columns: string) => {
+          selectedCols.set(table, columns);
+          return chain;
+        },
+        eq: () => chain,
+        in: () => chain,
+        not: () => chain,
+        then: (resolve: (value: unknown) => void, reject?: (reason: unknown) => void) =>
+          Promise.resolve({ data: resultByTable[table] ?? [], error: null }).then(resolve, reject),
+      };
+      return chain;
+    });
+
+    const answers = await listStudentPracticeAnswersWithMeta('student-1');
+    const summary = computePracticeAnalytics({ totalSessions: 1, answers });
+
+    expect(selectedCols.get('practice_session_answers')).toBe(
+      'question_id, is_correct, marks_awarded, answered_at',
+    );
+    expect(selectedCols.get('practice_session_answers')).not.toContain('updated_at');
+    expect(answers).toHaveLength(1);
+    expect(answers[0].answeredAt).toBe('2026-12-01T10:00:00.000Z');
+    expect(summary.dailyActivity).toEqual([
+      { date: '2026-12-01', attempted: 1, accuracyPct: 100 },
+    ]);
+  });
 });

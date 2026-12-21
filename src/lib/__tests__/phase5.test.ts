@@ -317,6 +317,7 @@ describe('Phase 5 practice analytics and transparent weak-topic rules', () => {
       {
         questionId: 'q-t1',
         paperId: 'p1',
+        paperCode: 'paper_1',
         paperLabel: 'Paper 1',
         unitId: 'u1',
         unitLabel: 'Teaching Aptitude',
@@ -333,6 +334,7 @@ describe('Phase 5 practice analytics and transparent weak-topic rules', () => {
       ...[false, false, true, false, true].map((ok, i) => ({
         questionId: i < 2 ? 'q-repeat' : `q-t2-${i}`,
         paperId: 'p1',
+        paperCode: 'paper_1' as const,
         paperLabel: 'Paper 1',
         unitId: 'u2',
         unitLabel: 'Research Aptitude',
@@ -365,6 +367,58 @@ describe('Phase 5 practice analytics and transparent weak-topic rules', () => {
     expect(summary.recommendations.some((r) => r.category === 'low_accuracy')).toBe(true);
     expect(summary.recommendations.some((r) => r.category === 'not_practiced_recently')).toBe(true);
     expect(summary.recommendations.some((r) => r.category === 'repeated_mistakes')).toBe(true);
+  });
+
+  it('retains unresolved answers in overall and topic analytics but not paper totals', () => {
+    const answers: PracticeAnswerMetricRow[] = [
+      {
+        questionId: 'known-p1',
+        paperId: 'p1',
+        paperCode: 'paper_1',
+        paperLabel: 'Paper 1',
+        unitId: 'u1',
+        unitLabel: 'Unit 1',
+        topicId: 'known-topic',
+        topicLabel: 'Known Topic',
+        difficulty: 'moderate',
+        questionType: 'single_correct',
+        isCorrect: true,
+        marksAwarded: 2,
+        maxMarks: 2,
+        answeredAt: '2026-12-01T10:00:00Z',
+      },
+      ...Array.from({ length: 5 }, (_, index) => ({
+        questionId: `unresolved-${index}`,
+        paperId: `unknown-paper-${index}`,
+        paperCode: null,
+        paperLabel: 'Unassigned',
+        unitId: 'u2',
+        unitLabel: 'Unit 2',
+        topicId: 'unresolved-topic',
+        topicLabel: 'Unresolved Topic',
+        difficulty: 'moderate' as const,
+        questionType: 'single_correct' as const,
+        isCorrect: index === 0,
+        marksAwarded: index === 0 ? 2 : 0,
+        maxMarks: 2,
+        answeredAt: `2026-12-0${index + 2}T10:00:00Z`,
+      })),
+    ];
+
+    const summary = computePracticeAnalytics({ totalSessions: 1, answers });
+
+    expect(summary.totalAttempted).toBe(6);
+    expect(summary.accuracyPct).toBe(33);
+    expect(summary.byPaper).toMatchObject([
+      { key: 'paper_1', label: 'Paper 1', attempted: 1, correct: 1 },
+    ]);
+    expect(summary.byTopic).toMatchObject([
+      { key: 'known-topic', attempted: 1, correct: 1 },
+      { key: 'unresolved-topic', attempted: 5, correct: 1 },
+    ]);
+    expect(summary.weakTopics).toMatchObject([
+      { key: 'unresolved-topic', attempted: 5, accuracyPct: 20 },
+    ]);
   });
 });
 

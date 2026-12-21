@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import {
+  isAuthSnapshotBarrierLocked,
+  useAuthIdentitySnapshot,
+} from '../../lib/authIdentityStore';
 import type { UserRole } from '../../types/domain';
 
 interface ProtectedRouteProps {
@@ -10,9 +14,11 @@ interface ProtectedRouteProps {
 
 export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
   const { isAuthenticated, authLoading, user } = useAuth();
+  const authSnapshot = useAuthIdentitySnapshot();
+  const barrierLocked = isAuthSnapshotBarrierLocked(authSnapshot);
   const location = useLocation();
 
-  if (authLoading) {
+  if (authLoading || barrierLocked) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-[#090D16]">
         <div className="space-y-2 text-center">

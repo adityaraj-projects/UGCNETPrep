@@ -1,4 +1,10 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  authIdentityStore,
+  liveIdentityKey,
+  useAuthIdentitySnapshot,
+  withBoundedAuthTimeout,
+} from '../lib/authIdentityStore';
 import { isSupabaseConfigured } from '../lib/supabase/client';
 import {
   getCurrentSession,
@@ -10,12 +16,16 @@ import {
 import { fetchAuthenticatedUserProfile, updateOwnProfile } from '../services/profileService';
 import type { ActiveWorkspace, UserProfile, UserRole } from '../types/domain';
 
+const AUTH_OPERATION_TIMEOUT_MS = 8000;
+
 interface AuthContextValue {
   user: UserProfile | null;
   activeWorkspace: ActiveWorkspace;
   isAuthenticated: boolean;
   authLoading: boolean;
   isSupabaseReady: boolean;
+  isAuthUnavailable: boolean;
+  isBarrierLocked: boolean;
   canAccessAdmin: boolean;
   signInDemo: (role: 'student' | 'super_admin') => void;
   signInWithCredentials: (email: string, password: string) => Promise<UserProfile>;
@@ -75,12 +85,21 @@ function readDemoSession(): UserProfile | null {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<UserProfile | null>(() => readDemoSession());
+  const [user, setUser] = useState<UserProfile | null>(() => {
+    const initial = readDemoSession();
+    authIdentityStore.initialize({
+      isSupabaseConfigured,
+      hasDemoSession: Boolean(initial),
+    });
+    return initial;
+  });
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
+  const [isAuthUnavailable, setIsAuthUnavailable] = useState<boolean>(false);
   const [activeWorkspace, setActiveWorkspaceState] = useState<ActiveWorkspace>(() => {
     const initial = readDemoSession();
     return initial && isAdminRole(initial.role) ? 'admin' : 'student';
   });
+  const authIdentitySnapshot = useAuthIdentitySnapshot();
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -88,47 +107,240 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     let active = true;
+    const controller = new AbortController();
 
-    async function restoreSession() {
+    async function reconcileAndCommitBootUser(userId: string, reconEpoch: number) {
+      const reconController = new AbortController();
+      authIdentityStore.registerBootAbortController(reconController);
+      const combinedSignal = reconController.signal;
+      const onUnmountAbort = () => reconController.abort();
+      controller.signal.addEventListener('abort', onUnmountAbort, { once: true });
+
       try {
-        const session = await getCurrentSession();
-        if (session?.user && active) {
-          const profile = await fetchAuthenticatedUserProfile(session.user.id);
-          if (active) {
-            setUser(profile);
-            setActiveWorkspaceState(isAdminRole(profile.role) ? 'admin' : 'student');
-            window.localStorage.removeItem(DEMO_SESSION_STORAGE_KEY);
+        const verifiedSession = await withBoundedAuthTimeout(
+          'getCurrentSession',
+          () => getCurrentSession(),
+          AUTH_OPERATION_TIMEOUT_MS,
+          combinedSignal,
+        );
+        if (!active || combinedSignal.aborted) return;
+        if (authIdentityStore.getSnapshot().mutationEpoch !== reconEpoch) return;
+
+        if (!verifiedSession?.user || verifiedSession.user.id !== userId) {
+          if (authIdentityStore.failClosedBootOperation(reconEpoch)) {
+            setUser((current) => (current?.isDemo ? current : null));
+            setIsAuthUnavailable(true);
+            setAuthLoading(false);
           }
+          return;
         }
-      } catch {
-        // Leave demo session intact only if explicit demo; otherwise unauthenticated
-      } finally {
-        if (active) {
+
+        const profile = await withBoundedAuthTimeout(
+          'fetchAuthenticatedUserProfile',
+          () => fetchAuthenticatedUserProfile(userId),
+          AUTH_OPERATION_TIMEOUT_MS,
+          combinedSignal,
+        );
+        if (!active || combinedSignal.aborted) return;
+        if (authIdentityStore.getSnapshot().mutationEpoch !== reconEpoch) return;
+
+        if (authIdentityStore.commitAuthenticatedUser(userId, reconEpoch)) {
+          window.localStorage.removeItem(DEMO_SESSION_STORAGE_KEY);
+          setUser(profile);
+          setIsAuthUnavailable(false);
+          setActiveWorkspaceState(isAdminRole(profile.role) ? 'admin' : 'student');
           setAuthLoading(false);
         }
+      } catch {
+        if (!active || combinedSignal.aborted) return;
+        if (authIdentityStore.failClosedBootOperation(reconEpoch)) {
+          setUser((current) => (current?.isDemo ? current : null));
+          setIsAuthUnavailable(true);
+          setAuthLoading(false);
+        }
+      } finally {
+        controller.signal.removeEventListener('abort', onUnmountAbort);
       }
     }
 
-    restoreSession();
+    async function restoreSession() {
+      const restoreController = new AbortController();
+      authIdentityStore.registerBootAbortController(restoreController);
+      const onUnmountAbort = () => restoreController.abort();
+      controller.signal.addEventListener('abort', onUnmountAbort, { once: true });
+      const combinedSignal = restoreController.signal;
+      let activeAbortSignal: AbortSignal = combinedSignal;
+      let activeEpoch = authIdentityStore.getSnapshot().mutationEpoch;
+      try {
+        const session = await withBoundedAuthTimeout(
+          'getCurrentSession',
+          () => getCurrentSession(),
+          AUTH_OPERATION_TIMEOUT_MS,
+          combinedSignal,
+        );
+        if (!active || combinedSignal.aborted) return;
+
+        const snap = authIdentityStore.getSnapshot();
+        if (snap.mutationEpoch !== activeEpoch) {
+          // Superseded by a newer auth transition while getCurrentSession was in flight.
+          return;
+        }
+
+        // P70-R8-01: Boot-time TOKEN_REFRESHED arrived before restoreSession resolved.
+        if (snap.bootTokenRefreshedUserId !== null) {
+          if (!session?.user || session.user.id !== snap.bootTokenRefreshedUserId) {
+            const recon = authIdentityStore.beginBootConflictReconciliation(
+              snap.bootTokenRefreshedUserId,
+            );
+            activeEpoch = recon.reconEpoch;
+            await reconcileAndCommitBootUser(recon.userId, recon.reconEpoch);
+            return;
+          }
+        }
+
+        if (!session?.user) {
+          const initialDemo = readDemoSession();
+          authIdentityStore.commitUnauthenticatedRestore({
+            hasDemoSession: Boolean(initialDemo),
+          });
+          setIsAuthUnavailable(false);
+          setAuthLoading(false);
+          return;
+        }
+
+        const uid = session.user.id;
+        const { mutationEpoch } = authIdentityStore.beginAuthTransitionEpoch(
+          liveIdentityKey(uid),
+          uid,
+        );
+        activeEpoch = mutationEpoch;
+        const profileAbort = new AbortController();
+        authIdentityStore.registerBootAbortController(profileAbort);
+        activeAbortSignal = profileAbort.signal;
+        const onProfileUnmountAbort = () => profileAbort.abort();
+        controller.signal.addEventListener('abort', onProfileUnmountAbort, { once: true });
+        try {
+          const profile = await withBoundedAuthTimeout(
+            'fetchAuthenticatedUserProfile',
+            () => fetchAuthenticatedUserProfile(uid),
+            AUTH_OPERATION_TIMEOUT_MS,
+            profileAbort.signal,
+          );
+          if (!active || profileAbort.signal.aborted) return;
+          if (authIdentityStore.getSnapshot().mutationEpoch !== activeEpoch) return;
+
+          if (authIdentityStore.commitAuthenticatedUser(uid, activeEpoch)) {
+            window.localStorage.removeItem(DEMO_SESSION_STORAGE_KEY);
+            setUser(profile);
+            setIsAuthUnavailable(false);
+            setActiveWorkspaceState(isAdminRole(profile.role) ? 'admin' : 'student');
+            setAuthLoading(false);
+          }
+        } finally {
+          controller.signal.removeEventListener('abort', onProfileUnmountAbort);
+        }
+      } catch {
+        if (!active || activeAbortSignal.aborted) return;
+        const snap = authIdentityStore.getSnapshot();
+        if (snap.mutationEpoch === activeEpoch && snap.inFlightBootReconciliation === null) {
+          if (authIdentityStore.failClosedBootOperation(activeEpoch)) {
+            setUser((current) => (current?.isDemo ? current : null));
+            setIsAuthUnavailable(true);
+            setAuthLoading(false);
+          }
+        }
+      } finally {
+        controller.signal.removeEventListener('abort', onUnmountAbort);
+      }
+    }
+
+    void restoreSession();
 
     const unsubscribe = subscribeToAuthChanges((event, session) => {
       if (!active) return;
+
       if (event === 'SIGNED_OUT' || !session?.user) {
-        setUser((current) => (current?.isDemo ? current : null));
+        const snap = authIdentityStore.getSnapshot();
+        if (event === 'INITIAL_SESSION' && !session?.user) {
+          const initialDemo = readDemoSession();
+          authIdentityStore.commitUnauthenticatedRestore({
+            hasDemoSession: Boolean(initialDemo),
+          });
+          setAuthLoading(false);
+          return;
+        }
+
+        if (snap.currentLiveUserId !== null || snap.pendingAuthUserId !== null || snap.currentIdentityKey !== 'demo') {
+          authIdentityStore.beginAuthTransitionEpoch('unknown', null);
+          setUser((current) => (current?.isDemo ? current : null));
+          setActiveWorkspaceState('student');
+          setIsAuthUnavailable(false);
+          setAuthLoading(false);
+        }
         return;
       }
-      fetchAuthenticatedUserProfile(session.user.id)
+
+      let tokenRefreshEpoch: number | null = null;
+      if (event === 'TOKEN_REFRESHED') {
+        const outcome = authIdentityStore.recordBootTokenRefreshed(session.user.id);
+        if (outcome === 'same_user' || outcome === 'recorded_boot') {
+          return;
+        }
+        tokenRefreshEpoch = authIdentityStore.getSnapshot().mutationEpoch;
+      }
+
+      const snap = authIdentityStore.getSnapshot();
+      const targetUserId = session.user.id;
+      const sameSettledLive =
+        tokenRefreshEpoch === null &&
+        snap.currentLiveUserId === targetUserId &&
+        snap.pendingAuthUserId === null &&
+        snap.currentIdentityKey === liveIdentityKey(targetUserId) &&
+        event === 'SIGNED_IN';
+
+      if (sameSettledLive) {
+        return;
+      }
+
+      const epochToCapture =
+        tokenRefreshEpoch ??
+        (event === 'USER_UPDATED' && snap.currentLiveUserId === targetUserId
+          ? snap.mutationEpoch
+          : authIdentityStore.beginAuthTransitionEpoch(
+              liveIdentityKey(targetUserId),
+              targetUserId,
+            ).mutationEpoch);
+
+      void withBoundedAuthTimeout(
+        'fetchAuthenticatedUserProfile',
+        () => fetchAuthenticatedUserProfile(targetUserId),
+        AUTH_OPERATION_TIMEOUT_MS,
+        controller.signal,
+      )
         .then((profile) => {
-          if (!active) return;
-          setUser(profile);
-          setActiveWorkspaceState(isAdminRole(profile.role) ? 'admin' : 'student');
-          window.localStorage.removeItem(DEMO_SESSION_STORAGE_KEY);
+          if (!active || controller.signal.aborted) return;
+          if (authIdentityStore.getSnapshot().mutationEpoch !== epochToCapture) return;
+          if (authIdentityStore.commitAuthenticatedUser(targetUserId, epochToCapture)) {
+            window.localStorage.removeItem(DEMO_SESSION_STORAGE_KEY);
+            setUser(profile);
+            setIsAuthUnavailable(false);
+            setActiveWorkspaceState(isAdminRole(profile.role) ? 'admin' : 'student');
+            setAuthLoading(false);
+          }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (!active || controller.signal.aborted) return;
+          if (authIdentityStore.failClosedBootOperation(epochToCapture)) {
+            setUser((current) => (current?.isDemo ? current : null));
+            setIsAuthUnavailable(true);
+            setAuthLoading(false);
+          }
+        });
     });
 
     return () => {
       active = false;
+      controller.abort();
       unsubscribe();
     };
   }, []);
@@ -146,6 +358,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInDemo = (role: 'student' | 'super_admin') => {
     const profile = DEMO_USERS[role];
+    authIdentityStore.beginAuthTransitionEpoch('demo', null);
+    setIsAuthUnavailable(false);
+    setAuthLoading(false);
     persistDemoUser(profile);
     setActiveWorkspaceState(role === 'super_admin' ? 'admin' : 'student');
   };
@@ -156,11 +371,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!authUser) {
         throw new Error('Authentication succeeded without a user record.');
       }
-      const profile = await fetchAuthenticatedUserProfile(authUser.id);
-      persistDemoUser(null);
-      setUser(profile);
-      setActiveWorkspaceState(isAdminRole(profile.role) ? 'admin' : 'student');
-      return profile;
+      const { mutationEpoch } = authIdentityStore.beginAuthTransitionEpoch(
+        liveIdentityKey(authUser.id),
+        authUser.id,
+      );
+      try {
+        const profile = await withBoundedAuthTimeout(
+          'fetchAuthenticatedUserProfile',
+          () => fetchAuthenticatedUserProfile(authUser.id),
+          AUTH_OPERATION_TIMEOUT_MS,
+        );
+        if (authIdentityStore.getSnapshot().mutationEpoch !== mutationEpoch) {
+          throw new Error('Authentication state changed while loading your profile.');
+        }
+        if (!authIdentityStore.commitAuthenticatedUser(authUser.id, mutationEpoch)) {
+          throw new Error('Authenticated user changed before their profile could be committed.');
+        }
+        persistDemoUser(null);
+        setUser(profile);
+        setIsAuthUnavailable(false);
+        setActiveWorkspaceState(isAdminRole(profile.role) ? 'admin' : 'student');
+        setAuthLoading(false);
+        return profile;
+      } catch (err) {
+        if (authIdentityStore.failClosedBootOperation(mutationEpoch)) {
+          setAuthLoading(false);
+        }
+        throw err;
+      }
     }
 
     // Fallback demo-mode sign-in when Supabase env vars are not configured
@@ -176,6 +414,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       paper2Subject: 'Configurable Subject (Set in Settings)',
       isDemo: true,
     };
+    authIdentityStore.beginAuthTransitionEpoch('demo', null);
+    setIsAuthUnavailable(false);
+    setAuthLoading(false);
     persistDemoUser(profile);
     setActiveWorkspaceState(isAdminRole(assignedRole) ? 'admin' : 'student');
     return profile;
@@ -191,10 +432,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (isSupabaseConfigured) {
       const result = await signUpStudent(payload);
       if (result.session && result.user) {
-        const profile = await fetchAuthenticatedUserProfile(result.user.id);
+        const { mutationEpoch } = authIdentityStore.beginAuthTransitionEpoch(
+          liveIdentityKey(result.user.id),
+          result.user.id,
+        );
+        const profile = await withBoundedAuthTimeout(
+          'fetchAuthenticatedUserProfile',
+          () => fetchAuthenticatedUserProfile(result.user!.id),
+          AUTH_OPERATION_TIMEOUT_MS,
+        );
+        if (authIdentityStore.getSnapshot().mutationEpoch !== mutationEpoch) {
+          return { profile: null, requiresEmailVerification: false };
+        }
+        if (!authIdentityStore.commitAuthenticatedUser(result.user.id, mutationEpoch)) {
+          return { profile: null, requiresEmailVerification: false };
+        }
         persistDemoUser(null);
         setUser(profile);
+        setIsAuthUnavailable(false);
         setActiveWorkspaceState('student');
+        setAuthLoading(false);
         return { profile, requiresEmailVerification: false };
       }
       return { profile: null, requiresEmailVerification: true };
@@ -210,6 +467,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       paper2Subject: payload.paper2Subject.trim(),
       isDemo: true,
     };
+    authIdentityStore.beginAuthTransitionEpoch('demo', null);
+    setIsAuthUnavailable(false);
+    setAuthLoading(false);
     persistDemoUser(profile);
     setActiveWorkspaceState('student');
     return { profile, requiresEmailVerification: false };
@@ -218,15 +478,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const updatePaper2Subject = async (subject: string, subjectId?: string | null) => {
     if (!user) return;
     if (isSupabaseConfigured && !user.isDemo) {
-      await updateOwnProfile(user.id, {
+      const capturedEpoch = authIdentityStore.getMutationEpoch();
+      const targetUserId = user.id;
+      if (!authIdentityStore.canDispatchProtectedMutation(targetUserId, capturedEpoch)) {
+        return;
+      }
+      await updateOwnProfile(targetUserId, {
         paper2_subject_name: subject,
         ...(subjectId !== undefined ? { paper2_subject_id: subjectId } : {}),
       });
-      setUser({
-        ...user,
-        paper2Subject: subject,
-        ...(subjectId !== undefined ? { paper2SubjectId: subjectId } : {}),
-      });
+      if (!authIdentityStore.canDispatchProtectedMutation(targetUserId, capturedEpoch)) {
+        return;
+      }
+      setUser((current) =>
+        current && current.id === targetUserId
+          ? {
+              ...current,
+              paper2Subject: subject,
+              ...(subjectId !== undefined ? { paper2SubjectId: subjectId } : {}),
+            }
+          : current,
+      );
       return;
     }
     const updated = {
@@ -245,12 +517,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
-    if (isSupabaseConfigured && user && !user.isDemo) {
+    const isLiveUser = Boolean(isSupabaseConfigured && user && !user.isDemo);
+    authIdentityStore.beginAuthTransitionEpoch('unknown', null);
+    persistDemoUser(null);
+    setIsAuthUnavailable(false);
+    setActiveWorkspaceState('student');
+    setAuthLoading(false);
+    if (isLiveUser) {
       await signOutSession();
     }
-    persistDemoUser(null);
-    setActiveWorkspaceState('student');
   };
+
+  const isBarrierLocked = authIdentityStore.isAuthBarrierLocked() && authIdentitySnapshot.authGeneration >= 0;
 
   return (
     <AuthContext.Provider
@@ -260,6 +538,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: Boolean(user),
         authLoading,
         isSupabaseReady: isSupabaseConfigured,
+        isAuthUnavailable,
+        isBarrierLocked,
         canAccessAdmin: isAdminRole(user?.role),
         signInDemo,
         signInWithCredentials,

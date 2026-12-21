@@ -78,6 +78,7 @@ import {
   updateSyllabusUnit,
   type ExamSubjectRow,
   type PaperRow,
+  type PaperUpdate,
   type SyllabusSubtopicRow,
   type SyllabusTopicRow,
   type SyllabusUnitRow,
@@ -271,18 +272,31 @@ export function AdminSyllabusManagementPage() {
 
   const savePaperMutation = useMutation({
     mutationFn: async (v: SyllabusPaperFormValues) => {
-      const basePayload = {
+      const baseFields = {
         exam_cycle_id: v.exam_cycle_id,
         subject_id: v.subject_id,
-        paper_number: v.paper_number,
         code: v.code,
         title: v.title,
         description: v.description || null,
         status: v.status,
       };
-      return editingPaper
-        ? updatePaper(editingPaper.id, basePayload)
-        : createPaper({ ...basePayload, created_by: user?.id ?? null });
+      if (editingPaper) {
+        const payload: PaperUpdate = { ...baseFields };
+        if (v.paper_number !== 'unresolved') {
+          payload.paper_number = v.paper_number;
+        }
+        return updatePaper(editingPaper.id, payload);
+      }
+
+      if (v.paper_number === 'unresolved') {
+        throw new Error('Select Paper 1 or Paper 2 for a new paper.');
+      }
+
+      return createPaper({
+        ...baseFields,
+        paper_number: v.paper_number,
+        created_by: user?.id ?? null,
+      });
     },
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'papers'] });
@@ -490,7 +504,11 @@ export function AdminSyllabusManagementPage() {
     paperForm.reset({
       exam_cycle_id: row?.exam_cycle_id ?? cyclesQuery.data?.[0]?.id ?? '',
       subject_id: row?.subject_id ?? subjectsQuery.data?.[0]?.id ?? '',
-      paper_number: row?.paper_number === 2 ? 2 : 1,
+      paper_number: row
+        ? row.paper_number === 1 || row.paper_number === 2
+          ? row.paper_number
+          : 'unresolved'
+        : 1,
       code: row?.code ?? '',
       title: row?.title ?? '',
       description: row?.description ?? '',
@@ -1075,7 +1093,10 @@ export function AdminSyllabusManagementPage() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium">Paper Number</label>
-                <select className="h-10 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900" {...paperForm.register('paper_number')}>
+                <select aria-label="Paper Number" className="h-10 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900" {...paperForm.register('paper_number')}>
+                  {editingPaper && editingPaper.paper_number !== 1 && editingPaper.paper_number !== 2 && (
+                    <option value="unresolved">Unresolved (preserve existing mapping)</option>
+                  )}
                   <option value={1}>Paper 1</option>
                   <option value={2}>Paper 2</option>
                 </select>
