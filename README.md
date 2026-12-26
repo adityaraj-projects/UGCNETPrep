@@ -21,9 +21,11 @@ Repository: [github.com/adityaraj-projects/UGCNETPrep](https://github.com/aditya
 - **Private Supabase Storage (`study-materials`)**: Non-public bucket (25 MB limit) accessed strictly via time-limited signed URLs for published resources, with persistent page-level reading progress.
 - **PYQ Repository**: Supports CSV/JSON bulk import with preview, duplicate detection, and server-side grading (`submit_pyq_attempt`, `get_pyq_solution`).
 
-### 3. Seven-Format MCQ Practice Engine & Question Bank (Phase 5)
-- **7 Question Formats**: `single_correct`, `multiple_correct` (`all_or_nothing` & `partial_credit`), `match_following`, `assertion_reason`, `statement_based`, `sequence_ordering`, and `numerical` (configurable tolerance).
-- **Hardened Practice Sessions**: Per-question queued autosave with `localStorage` offline fallback, reconnect flushing, server-authoritative timers, and strict column-level privilege lockdown (`0014`–`0015`) protecting answer keys and explanations before reveal conditions.
+### 3. Question Formats (UI-Supported Selectors vs. Database Enum)
+- **Database Schema Enum (`9` values in `public.question_type` via migrations `0001` & `0010`, `QuestionTypeDb` in `src/lib/supabase/types.ts`)**: `single_correct`, `multiple_correct`, `assertion_reason`, `match_following`, `statement_based`, `comprehension`, `data_interpretation`, `sequence_ordering`, `numerical`.
+- **UI-Supported Selectable Formats**: Student Practice Hub (`StudentPracticeHubPage.tsx`) and Admin PYQ Management (`AdminPyqManagementPage.tsx`) expose **7 core interactive formats** (`single_correct`, `multiple_correct`, `match_following`, `assertion_reason`, `statement_based`, `sequence_ordering`, `numerical`), while Admin Question Bank (`AdminQuestionBankPage.tsx`) exposes **8 selector options** (those `7` plus `comprehension`), with passage-linked items rendered cleanly as Comprehension / Data Passage in `PracticeQuestionCard.tsx`.
+- **Practice & Privacy Policy**: Per-question queued autosave with `localStorage` offline draft queue, reconnect flushing, server-authoritative grading, and strict student privacy requirements (student-facing surfaces and review outputs must never expose `numerical_tolerance` or protected answer keys).
+- **PYQ Bulk Import Policy**: Preserves row-level partial success across independent items while targeting atomic per-row bundles, actor-scoped `(actor_id, batch_id)` idempotency, and payload-hash mismatch rejection (`V1-SEC-05`).
 
 ### 4. NTA-Style Mock Examination Simulator (Phase 6 — Conditionally Approved)
 - **Computer-Based Test Workspace (`/student/mocks/:attemptId`)**: Interactive 5-state NTA palette (`Not Visited`, `Not Answered`, `Answered`, `Marked for Review`, `Answered & Marked`), section switcher, optional sequential section lock (`allow_section_switching = FALSE`), pre-submission section summary dialog, and deterministic per-attempt shuffling (`shuffle_questions`).
@@ -70,12 +72,12 @@ NETPrep/
 npm install
 ```
 
-### 2. Configure Environment Variables
-Copy `.env.example` to `.env` (`.env` is gitignored — never commit secrets or `service_role` keys):
+### 2. Configure Environments (`Local Development`, `Private Staging`, `Production`)
+Keep **Local Development**, **Private Staging**, and **Production** as strictly separate environments. Copy `.env.example` to `.env` for local runs (`.env` is gitignored — never commit secrets or `service_role` keys):
 ```bash
 cp .env.example .env
 ```
-Populate `.env` with your **Supabase Project Base URL** (without `/rest/v1/`) and **Publishable / Anon Key**:
+Populate `.env` with your **Supabase Project Base URL** (without `/rest/v1/`) and **Publishable / Anon Key** (with public self-registration disabled initially for the private V1.0 release per `OD-06`):
 ```env
 VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 VITE_SUPABASE_ANON_KEY=YOUR_PUBLISHABLE_OR_ANON_KEY
@@ -96,7 +98,8 @@ npm test         # Run Vitest unit, service & RTL integration suites
 
 ## Current Verification & Roadmap Status
 
-- **Local Unit, Mocked Service & RTL Verification (`Verified`)**: `70/70` tests passing across `15/15` files, `oxlint` `0` errors, `tsc -b && vite build` clean, and static SQL validation passing across migrations `0001`–`0018`.
-- **PWA & Responsive UI Audit (`Verified in Headless Chromium`)**: Custom NETPrep `192x192`, `512x512`, `maskable 512x512`, and `180x180` Apple touch icons configured in `manifest.webmanifest`; Workbox SW (`dist/sw.js`) registers and serves offline shell cleanly while keeping `*.supabase.co` strictly `NetworkOnly`; `0` horizontal overflows across `180` headless Chromium renders (`320px`–`1920px` + mobile landscape) across Public, Auth, Student, and Admin routes ([PHASE_6_PWA_ACCEPTANCE_REPORT.md](docs/PHASE_6_PWA_ACCEPTANCE_REPORT.md), [PHASE_6_RESPONSIVE_UI_AUDIT.md](docs/PHASE_6_RESPONSIVE_UI_AUDIT.md)).
-- **Live Supabase Integration (`Partially Verified`)**: Migrations `0001`–`0018` confirmed live on `rafoyxeodoawqbdhfdgb.supabase.co` (`200 OK` on seeded public tables; `401 permission denied` on `mock_tests`, `test_attempts`, `test_answers`, `question_answer_keys`, `questions.explanation`, `question_options.is_correct`, and `clone_mock_test` / `submit_mock_attempt` RPCs for `anon`). Authenticated Student A / Student B / Admin multi-JWT isolation and physical Android/iOS install testing remain pending ([PHASE_6_LIVE_INTEGRATION_STATUS.md](docs/PHASE_6_LIVE_INTEGRATION_STATUS.md)).
-- **Phase 6 Gate Decision**: **Conditionally Approved** ([PHASE_6_FINAL_SECURITY_SIGNOFF.md](docs/PHASE_6_FINAL_SECURITY_SIGNOFF.md)) — complete authenticated multi-user verification ([PHASE_6_LIVE_TEST_EXECUTION.md](docs/PHASE_6_LIVE_TEST_EXECUTION.md)) before starting Phase 7.
+- **Historical vs. Latest Verified Unit / UI Tests (Mocked Supabase in JSDOM)**:
+  - *Historical Phase 6 Milestone:* `70/70` tests across `15/15` files ([PHASE_6_FINAL_ACCEPTANCE_DECISION.md](docs/PHASE_6_FINAL_ACCEPTANCE_DECISION.md)).
+  - *Latest Verified Execution (`10c9bce`, 2026-12-24):* `126/126` tests passing across `21/21` files (`npm test -- --maxWorkers=1 --no-file-parallelism`), `npx tsc -b --noEmit` `0` errors, `oxlint` `0` errors (`3` pre-existing warnings across `143` files), and `tsc -b && vite build` clean (`3649` modules, `31` PWA precache entries). Note: automated tests exercise mocked Supabase clients and do **not** replace real PostgreSQL/RLS integration tests (`Stage 3`).
+- **PWA & Responsive UI Audit (`Historical Headless Chromium Evidence`)**: Custom NETPrep `192x192`, `512x512`, `maskable 512x512`, and `180x180` Apple touch icons configured in `manifest.webmanifest`; Workbox SW (`dist/sw.js`) registers and serves offline app-shell cleanly while keeping `*.supabase.co` strictly `NetworkOnly`; `0` horizontal overflows across `180` headless Chromium renders (`320px`–`1920px` + mobile landscape) across Public, Auth, Student, and Admin routes ([PHASE_6_PWA_ACCEPTANCE_REPORT.md](docs/PHASE_6_PWA_ACCEPTANCE_REPORT.md), [PHASE_6_RESPONSIVE_UI_AUDIT.md](docs/PHASE_6_RESPONSIVE_UI_AUDIT.md)). Physical Android Chrome & standalone PWA acceptance remain pending (`Stage 7`).
+- **Live Supabase Integration & V1.0 Release Gate (`NOT READY — Track A Stages 1–8 Active`)**: Initial Stage 0 V1.0 owner decisions are recorded in [NETPREP_V1_RELEASE_IMPLEMENTATION_BLUEPRINT.md](docs/NETPREP_V1_RELEASE_IMPLEMENTATION_BLUEPRINT.md) (Paper 2 target: Computer Science & Applications Code `87`; private-first V1.0 first; Planner/Revision/AI deferred). Critical security/data-integrity blockers (`V1-SEC-01`–`08`, including deployed `numerical_tolerance` exposure, mock publication consistency, immutable attempt snapshots, atomic authoring, and PYQ batch idempotency), Paper 1 + Code `87` content verification, and Phase 6 live multi-user acceptance (`BLK-01`–`07`) remain pending **Stages 1–8** (Phase 7.1 `/student/settings` and migration `0019` remain paused/unauthorized post-V1.0).

@@ -20,5 +20,5 @@
 
 ## Next Authorized Activity
 
-1. **Phase 6 Live Owner Verification** ([PHASE_6_OWNER_EXECUTION_GUIDE.md](file:///c:/Users/LALIT/Desktop/NETPrep/docs/PHASE_6_OWNER_EXECUTION_GUIDE.md) and [PHASE_6_LIVE_TEST_EXECUTION.md](file:///c:/Users/LALIT/Desktop/NETPrep/docs/PHASE_6_LIVE_TEST_EXECUTION.md)).
-2. Phase 7.1 remediation and implementation remain paused until Phase 6 acceptance completes and explicit owner authorization is granted.
+1. **Track A — Personal V1.0 Release (`Stages 1–8` in [NETPREP_V1_RELEASE_IMPLEMENTATION_BLUEPRINT.md](file:///c:/Users/LALIT/Desktop/NETPrep/docs/NETPREP_V1_RELEASE_IMPLEMENTATION_BLUEPRINT.md)):** Following Stage 0 owner decisions (`OD-01`–`OD-11`), Phase 7.1 and productivity modules are deferred past V1.0 Personal Use. The next prerequisite step is owner-authorized **Stage 1** (least-privilege read-only deployed database inspection), resolving `V1-SEC-01`–`08` and absorbing **Phase 6 Live Acceptance (`BLK-01`–`07`)** across `Stages 1, 3, 7–8`.
+2. **Track B — Phase 7.1 Remediation & Implementation (`BLOCKED` / `0019 NOT AUTHORIZED`):** Remains paused post-V1.0 until Stage 8 Personal V1.0 sign-off and explicit remediation of `P71-SEC-01` through `P71-SEC-09`.
