@@ -22,11 +22,12 @@ export interface MockQuestionItem {
   stem: string;
   secondary_stem: string | null;
   passage_text: string | null;
+  match_right_labels?: string[] | null;
   difficulty_level: QuestionDifficultyDb;
   marks: number;
   negative_marks: number;
   evaluation_mode: 'all_or_nothing' | 'partial_credit';
-  numerical_tolerance: number;
+  numerical_tolerance?: number;
   language: string;
   source_reference: string | null;
   section_id: string | null;
@@ -34,6 +35,7 @@ export interface MockQuestionItem {
   sort_order: number;
   effective_marks: number;
   effective_negative_marks: number;
+  snapshot_status?: string;
   options: SafeQuestionOption[];
 }
 
@@ -58,6 +60,7 @@ export type MockAttemptDetailAnswerRow = Pick<
 
 export interface MockAttemptReviewItem {
   question_id: string;
+  snapshot_status?: string;
   correct_option_labels: string[];
   structured_answer: Record<string, unknown>;
   explanation: string | null;
@@ -65,20 +68,37 @@ export interface MockAttemptReviewItem {
 }
 
 const SAFE_MOCK_QUESTION_COLS =
-  'id, paper_id, subject_id, unit_id, topic_id, subtopic_id, question_type, source_type, stem, secondary_stem, passage_text, difficulty_level, marks, negative_marks, evaluation_mode, numerical_tolerance, language, source_reference';
+  'id, paper_id, subject_id, unit_id, topic_id, subtopic_id, question_type, source_type, stem, secondary_stem, passage_text, match_right_labels, difficulty_level, marks, negative_marks, evaluation_mode, language, source_reference';
 export const SAFE_TEST_ANSWER_DETAIL_COLS =
   'question_id, submitted_answer, is_visited, is_answered, is_marked_for_review, is_correct, marks_awarded';
 
-export async function startMockAttemptRpc(mockTestId: string): Promise<{
+function generateIdempotencyUuid(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+export async function startMockAttemptRpc(
+  mockTestId: string,
+  idempotencyKey?: string,
+): Promise<{
   attempt: TestAttemptRow;
+  started?: boolean;
   resumed: boolean;
+  expired_attempt_auto_submitted?: boolean;
 }> {
   const client = requireSupabase();
   const { data, error } = await client.rpc('start_mock_attempt', {
     p_mock_test_id: mockTestId,
+    p_idempotency_key: idempotencyKey ?? generateIdempotencyUuid(),
   });
   if (error) throw new Error(error.message);
-  return data as unknown as { attempt: TestAttemptRow; resumed: boolean };
+  return data as unknown as {
+    attempt: TestAttemptRow;
+    started?: boolean;
+    resumed: boolean;
+    expired_attempt_auto_submitted?: boolean;
+  };
 }
 
 export function deterministicMockShuffle<T extends { id: string; section_id: string | null }>(
@@ -125,7 +145,7 @@ export async function fetchMockAttemptDetail(attemptId: string): Promise<MockAtt
     .single();
   if (aErr) throw new Error(aErr.message);
 
-  const [mockRes, secRes, linkRes, ansRes] = await Promise.all([
+  const [mockRes, secRes, linkRes, ansRes, presRes] = await Promise.all([
     client.from('mock_tests').select('*').eq('id', attempt.mock_test_id).single(),
     client
       .from('mock_test_sections')
@@ -141,21 +161,100 @@ export async function fetchMockAttemptDetail(attemptId: string): Promise<MockAtt
       .from('test_answers')
       .select(SAFE_TEST_ANSWER_DETAIL_COLS)
       .eq('attempt_id', attemptId),
+    client.rpc('get_mock_attempt_presentation', {
+      p_attempt_id: attemptId,
+    }),
   ]);
 
   if (mockRes.error) throw new Error(mockRes.error.message);
   if (secRes.error) throw new Error(secRes.error.message);
   if (linkRes.error) throw new Error(linkRes.error.message);
   if (ansRes.error) throw new Error(ansRes.error.message);
+  if (presRes.error) throw new Error(presRes.error.message);
 
   const mockTest = mockRes.data;
   const sections = secRes.data ?? [];
   const secMap = new Map(sections.map((s) => [s.id, s]));
   const links = linkRes.data ?? [];
-  const qIds = links.map((l) => l.question_id);
+  const presRows = presRes.data ?? [];
+  const qIds =
+    presRows.length > 0
+      ? presRows.map((p) => p.question_id)
+      : links.map((l) => l.question_id);
 
   if (qIds.length === 0) {
     return { attempt, mockTest, sections, questions: [], answers: ansRes.data ?? [] };
+  }
+
+  if (presRows.length > 0 && presRows[0].stem !== null) {
+    const metaRes = await client
+      .from('questions')
+      .select('id, paper_id, subject_id, unit_id, topic_id, subtopic_id, source_type, difficulty_level, language, source_reference')
+      .in('id', qIds);
+    const metaMap = new Map((metaRes.data ?? []).map((m) => [m.id, m]));
+
+    const questions: MockQuestionItem[] = presRows
+      .filter((row) => row.stem !== null && row.question_type !== null)
+      .map((row) => {
+        const m = metaMap.get(row.question_id);
+        const sec = row.source_section_id ? secMap.get(row.source_section_id) : undefined;
+        const rawOpts = Array.isArray(row.options_snapshot)
+          ? (row.options_snapshot as unknown as Array<{
+              id: string;
+              option_label: string;
+              option_text: string;
+              sort_order: number;
+            }>)
+          : [];
+        const effMarks = Number(row.marks ?? 2);
+        const effNeg = Number(row.negative_marks ?? 0);
+        return {
+          id: row.question_id,
+          paper_id: m?.paper_id ?? '',
+          subject_id: m?.subject_id ?? null,
+          unit_id: m?.unit_id ?? null,
+          topic_id: m?.topic_id ?? null,
+          subtopic_id: m?.subtopic_id ?? null,
+          question_type: row.question_type!,
+          source_type: m?.source_type ?? 'verified_practice',
+          stem: row.stem!,
+          secondary_stem: row.secondary_stem,
+          passage_text: row.passage_text,
+          match_right_labels: row.match_right_labels ?? null,
+          difficulty_level: m?.difficulty_level ?? 'moderate',
+          marks: effMarks,
+          negative_marks: effNeg,
+          evaluation_mode: row.evaluation_mode ?? 'all_or_nothing',
+          language: m?.language ?? 'English',
+          source_reference: m?.source_reference ?? null,
+          section_id: row.source_section_id,
+          section_label: sec?.title ?? null,
+          sort_order: row.sort_order,
+          effective_marks: effMarks,
+          effective_negative_marks: effNeg,
+          snapshot_status: row.snapshot_status,
+          options: rawOpts.map((opt) => ({
+            id: opt.id,
+            question_id: row.question_id,
+            option_label: opt.option_label,
+            option_text: opt.option_text,
+            match_pair_key: null,
+            sort_order: opt.sort_order,
+          })),
+        };
+      });
+
+    const orderedQuestions = mockTest.shuffle_questions
+      ? deterministicMockShuffle(questions, attempt.id)
+      : questions;
+
+    return {
+      attempt,
+      mockTest,
+      sections,
+      questions: orderedQuestions,
+      answers: ansRes.data ?? [],
+    };
   }
 
   const [qRes, optRes] = await Promise.all([
@@ -198,7 +297,7 @@ export async function fetchMockAttemptDetail(attemptId: string): Promise<MockAtt
             : 0);
 
       return {
-        ...(q as Omit<MockQuestionItem, 'section_id' | 'section_label' | 'sort_order' | 'effective_marks' | 'effective_negative_marks' | 'options'>),
+        ...(q as unknown as Omit<MockQuestionItem, 'section_id' | 'section_label' | 'sort_order' | 'effective_marks' | 'effective_negative_marks' | 'options'>),
         section_id: link.section_id,
         section_label: link.section_label ?? sec?.title ?? null,
         sort_order: link.sort_order,
@@ -227,7 +326,7 @@ export async function saveMockAnswerRpc(params: {
   questionId: string;
   submittedAnswer: Json;
   isVisited: boolean;
-  isAnswered: boolean;
+  isAnswered?: boolean;
   isMarkedForReview: boolean;
   responseTimeSeconds?: number;
   currentSectionId?: string | null;
@@ -239,7 +338,6 @@ export async function saveMockAnswerRpc(params: {
     p_question_id: params.questionId,
     p_submitted_answer: params.submittedAnswer,
     p_is_visited: params.isVisited,
-    p_is_answered: params.isAnswered,
     p_is_marked_for_review: params.isMarkedForReview,
     p_response_time_seconds: params.responseTimeSeconds ?? 0,
     p_current_section_id: params.currentSectionId ?? null,
@@ -252,6 +350,7 @@ export async function saveMockAnswerRpc(params: {
 export async function submitMockAttemptRpc(
   attemptId: string,
   autoSubmit = false,
+  idempotencyKey?: string,
 ): Promise<{
   attempt_id: string;
   already_submitted: boolean;
@@ -272,6 +371,7 @@ export async function submitMockAttemptRpc(
   const { data, error } = await client.rpc('submit_mock_attempt', {
     p_attempt_id: attemptId,
     p_auto_submit: autoSubmit,
+    p_idempotency_key: idempotencyKey ?? generateIdempotencyUuid(),
   });
   if (error) throw new Error(error.message);
   return data as unknown as {

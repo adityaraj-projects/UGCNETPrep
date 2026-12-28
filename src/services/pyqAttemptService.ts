@@ -16,6 +16,9 @@ export interface PyqAttemptSummaryRow {
 
 export interface PyqSubmissionResult {
   attempt_id: string;
+  snapshot_id?: string;
+  snapshot_status?: string;
+  match_right_labels?: string[] | null;
   is_correct: boolean;
   marks_awarded: number;
   correct_option_labels: string[];
@@ -28,11 +31,19 @@ export async function submitPyqAttempt(params: {
   questionId: string;
   submittedAnswer: Json;
   timeSpentSeconds?: number;
+  idempotencyKey?: string;
 }): Promise<PyqSubmissionResult> {
   const client = requireSupabase();
+  const idemKey =
+    params.idempotencyKey ??
+    (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+
   const { data, error } = await client.rpc('submit_pyq_attempt', {
     p_question_id: params.questionId,
     p_submitted_answer: params.submittedAnswer,
+    p_idempotency_key: idemKey,
     p_time_spent_seconds: params.timeSpentSeconds ?? 0,
   });
   if (error) throw new Error(error.message);
@@ -41,10 +52,12 @@ export async function submitPyqAttempt(params: {
 
 export async function fetchPyqSolution(
   questionId: string,
+  attemptId?: string | null,
 ): Promise<Omit<PyqSubmissionResult, 'attempt_id' | 'is_correct' | 'marks_awarded'> | null> {
   const client = requireSupabase();
   const { data, error } = await client.rpc('get_pyq_solution', {
     p_question_id: questionId,
+    p_attempt_id: attemptId ?? null,
   });
   if (error) throw new Error(error.message);
   return data as unknown as Omit<

@@ -3,10 +3,17 @@ import type {
   AnswerReleasePolicyDb,
   ContentStatusDb,
   Database,
+  Json,
   MockScheduleModeDb,
   MockTestModeDb,
 } from '../lib/supabase/types';
 import { SAFE_QUESTION_PUBLIC_COLS, type QuestionRow } from './pyqService';
+
+function generateIdempotencyUuid(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
 
 export type MockTestRow = Database['public']['Tables']['mock_tests']['Row'];
 export type MockTestInsert = Database['public']['Tables']['mock_tests']['Insert'];
@@ -182,6 +189,32 @@ export async function updateMockTest(
   return data;
 }
 
+export async function adminSaveMockBundleRpc(params: {
+  mockId?: string | null;
+  mockMeta: Omit<SaveMockTestPayload, 'created_by'>;
+  sections: SaveMockStructureSectionInput[];
+  idempotencyKey?: string;
+}): Promise<MockTestRow> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_save_mock_bundle', {
+    p_mock_id: params.mockId ?? null,
+    p_mock_meta: params.mockMeta as unknown as Json,
+    p_sections: params.sections.map((s, idx) => ({
+      paper_id: s.paper_id ?? null,
+      paper_number: s.paper_number ?? null,
+      title: s.title,
+      instructions: s.instructions ?? null,
+      sort_order: s.sort_order ?? idx + 1,
+      positive_mark: s.positive_mark ?? null,
+      negative_mark: s.negative_mark ?? null,
+      questionIds: s.questionIds,
+    })) as unknown as Json,
+    p_idempotency_key: params.idempotencyKey ?? generateIdempotencyUuid(),
+  });
+  if (error) throw new Error(error.message);
+  return data;
+}
+
 export async function updateMockTestMetadataStatus(
   mockTestId: string,
   updates: {
@@ -191,9 +224,42 @@ export async function updateMockTestMetadataStatus(
   },
 ): Promise<MockTestRow> {
   const client = requireSupabase();
+  if (updates.status && !updates.answer_release_policy && updates.answers_released_at === undefined) {
+    const { data, error } = await client.rpc('admin_set_mock_status', {
+      p_mock_id: mockTestId,
+      p_new_status: updates.status,
+      p_idempotency_key: generateIdempotencyUuid(),
+    });
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  let latestRow: MockTestRow | null = null;
+  if (updates.status) {
+    const { data, error } = await client.rpc('admin_set_mock_status', {
+      p_mock_id: mockTestId,
+      p_new_status: updates.status,
+      p_idempotency_key: generateIdempotencyUuid(),
+    });
+    if (error) throw new Error(error.message);
+    latestRow = data;
+  }
+
+  const extraUpdates: MockTestUpdate = {};
+  if (updates.answer_release_policy !== undefined) {
+    extraUpdates.answer_release_policy = updates.answer_release_policy;
+  }
+  if (updates.answers_released_at !== undefined) {
+    extraUpdates.answers_released_at = updates.answers_released_at;
+  }
+
+  if (Object.keys(extraUpdates).length === 0 && latestRow) {
+    return latestRow;
+  }
+
   const { data, error } = await client
     .from('mock_tests')
-    .update(updates)
+    .update(extraUpdates)
     .eq('id', mockTestId)
     .select('*')
     .single();
@@ -203,7 +269,10 @@ export async function updateMockTestMetadataStatus(
 
 export async function deleteMockTest(mockTestId: string): Promise<void> {
   const client = requireSupabase();
-  const { error } = await client.from('mock_tests').delete().eq('id', mockTestId);
+  const { error } = await client.rpc('admin_archive_mock', {
+    p_mock_id: mockTestId,
+    p_idempotency_key: generateIdempotencyUuid(),
+  });
   if (error) throw new Error(error.message);
 }
 

@@ -1,7 +1,63 @@
 import { requireSupabase } from '../lib/supabase/client';
-import type { AppRoleDb, Database } from '../lib/supabase/types';
+import type { AppRoleDb, Database, Json } from '../lib/supabase/types';
 
 export type AdminActivityLogRow = Database['public']['Tables']['admin_activity_logs']['Row'];
+
+const ACTION_VOCAB_MAP: Record<string, { action: string; summary: string; actionCode: string }> = {
+  created: { action: 'create_record', summary: 'CONTENT_CREATED', actionCode: 'CREATE_RECORD' },
+  create: { action: 'create_record', summary: 'CONTENT_CREATED', actionCode: 'CREATE_RECORD' },
+  create_record: { action: 'create_record', summary: 'CONTENT_CREATED', actionCode: 'CREATE_RECORD' },
+  create_question_bundle: { action: 'create_question_bundle', summary: 'CONTENT_CREATED', actionCode: 'CREATE_RECORD' },
+  updated: { action: 'update_record', summary: 'CONTENT_UPDATED', actionCode: 'UPDATE_RECORD' },
+  update: { action: 'update_record', summary: 'CONTENT_UPDATED', actionCode: 'UPDATE_RECORD' },
+  update_record: { action: 'update_record', summary: 'CONTENT_UPDATED', actionCode: 'UPDATE_RECORD' },
+  update_question_bundle: { action: 'update_question_bundle', summary: 'CONTENT_UPDATED', actionCode: 'UPDATE_RECORD' },
+  deleted: { action: 'archive_record', summary: 'CONTENT_ARCHIVED', actionCode: 'ARCHIVE_RECORD' },
+  archived: { action: 'archive_record', summary: 'CONTENT_ARCHIVED', actionCode: 'ARCHIVE_RECORD' },
+  archive_record: { action: 'archive_record', summary: 'CONTENT_ARCHIVED', actionCode: 'ARCHIVE_RECORD' },
+  archive_question: { action: 'archive_question', summary: 'CONTENT_ARCHIVED', actionCode: 'ARCHIVE_RECORD' },
+  published: { action: 'publish_record', summary: 'CONTENT_STATUS_CHANGED', actionCode: 'PUBLISH_RECORD' },
+  publish_record: { action: 'publish_record', summary: 'CONTENT_STATUS_CHANGED', actionCode: 'PUBLISH_RECORD' },
+  publish_notification: { action: 'publish_notification', summary: 'NOTIFICATION_PUBLISHED', actionCode: 'PUBLISH_RECORD' },
+  set_question_status: { action: 'set_question_status', summary: 'CONTENT_STATUS_CHANGED', actionCode: 'SET_QUESTION_STATUS' },
+  clone_mock: { action: 'clone_mock', summary: 'CONTENT_CREATED', actionCode: 'CLONE_MOCK' },
+  suspend_user: { action: 'suspend_user', summary: 'PROFILE_SUSPENDED', actionCode: 'SUSPEND_USER' },
+  reactivate_user: { action: 'reactivate_user', summary: 'PROFILE_REACTIVATION_REQUESTED', actionCode: 'REACTIVATE_USER' },
+  assign_role: { action: 'assign_role', summary: 'ROLE_ASSIGNED', actionCode: 'ASSIGN_ROLE' },
+};
+
+const ENTITY_VOCAB_MAP: Record<string, string> = {
+  exam_cycles: 'exam_cycle',
+  exam_cycle: 'exam_cycle',
+  exam_information: 'exam_information',
+  exam_notifications: 'exam_notifications',
+  eligibility_criteria: 'eligibility_criteria',
+  official_sources: 'official_sources',
+  exam_subjects: 'exam_subjects',
+  exam_subject: 'exam_subjects',
+  papers: 'papers',
+  paper: 'papers',
+  syllabus_units: 'syllabus_units',
+  syllabus_unit: 'syllabus_units',
+  syllabus_topics: 'syllabus_topics',
+  syllabus_topic: 'syllabus_topics',
+  syllabus_subtopics: 'syllabus_subtopics',
+  syllabus_subtopic: 'syllabus_subtopics',
+  exam_patterns: 'exam_patterns',
+  study_materials: 'study_materials',
+  youtube_resources: 'youtube_resources',
+  material_categories: 'material_categories',
+  question_banks: 'question_banks',
+  questions: 'questions',
+  previous_year_questions: 'previous_year_questions',
+  question_import_jobs: 'question_import_jobs',
+  mock_tests: 'mock_tests',
+  notifications: 'notifications',
+  profile: 'profile',
+  profiles: 'profile',
+  user_role: 'user_role',
+  user_roles: 'user_role',
+};
 
 export async function logAdminActivity(params: {
   actorId: string;
@@ -10,19 +66,48 @@ export async function logAdminActivity(params: {
   entityType: string;
   entityId?: string | null;
   summary: string;
+  metadata?: Record<string, unknown>;
 }) {
   const client = requireSupabase();
+  const mapped = ACTION_VOCAB_MAP[params.action.toLowerCase()] ?? {
+    action: 'update_record',
+    summary: 'CONTENT_UPDATED',
+    actionCode: 'UPDATE_RECORD',
+  };
+  const safeEntity = ENTITY_VOCAB_MAP[params.entityType.toLowerCase()] ?? params.entityType;
   const { error } = await client.from('admin_activity_logs').insert({
     actor_id: params.actorId,
     actor_role: params.actorRole,
-    action: params.action,
-    entity_type: params.entityType,
+    action: mapped.action,
+    entity_type: safeEntity,
     entity_id: params.entityId ?? null,
-    summary: params.summary,
+    summary: mapped.summary,
+    metadata: {
+      ...(params.metadata ?? {}),
+      action_code: mapped.actionCode,
+    } as Json,
   });
   if (error) {
     throw new Error(error.message);
   }
+}
+
+export async function adminSuspendAccountRpc(targetUserId: string) {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_suspend_account', {
+    p_target_user_id: targetUserId,
+  });
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function adminRequestAccountReactivationRpc(targetUserId: string) {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('admin_request_account_reactivation', {
+    p_target_user_id: targetUserId,
+  });
+  if (error) throw new Error(error.message);
+  return data;
 }
 
 export async function listAdminActivityLogs(limit = 20): Promise<AdminActivityLogRow[]> {

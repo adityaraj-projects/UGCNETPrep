@@ -1118,6 +1118,7 @@ export interface Database {
           stem: string;
           secondary_stem: string | null;
           passage_text: string | null;
+          match_right_labels?: string[] | null;
           difficulty_level: QuestionDifficultyDb;
           marks: number;
           negative_marks: number;
@@ -1147,6 +1148,7 @@ export interface Database {
           stem: string;
           secondary_stem?: string | null;
           passage_text?: string | null;
+          match_right_labels?: string[] | null;
           difficulty_level?: QuestionDifficultyDb;
           marks?: number;
           negative_marks?: number;
@@ -1173,6 +1175,7 @@ export interface Database {
           stem?: string;
           secondary_stem?: string | null;
           passage_text?: string | null;
+          match_right_labels?: string[] | null;
           difficulty_level?: QuestionDifficultyDb;
           marks?: number;
           negative_marks?: number;
@@ -1835,10 +1838,61 @@ export interface Database {
         Args: Record<string, never>;
         Returns: boolean;
       };
+      admin_list_questions_with_keys: {
+        Args: {
+          p_source_type?: string | null;
+          p_paper_id?: string | null;
+          p_status?: ContentStatusDb | null;
+          p_question_ids?: string[] | null;
+          p_limit?: number;
+          p_offset?: number;
+        };
+        Returns: Json;
+      };
+      admin_save_question_bundle: {
+        Args: {
+          p_question_id: string | null;
+          p_question: Json;
+          p_options: Json;
+          p_answer_key: Json;
+          p_pyq?: Json | null;
+          p_idempotency_key?: string | null;
+        };
+        Returns: Json;
+      };
+      admin_set_question_status: {
+        Args: {
+          p_question_id: string;
+          p_status: ContentStatusDb;
+          p_verification_status?: VerificationStatusDb | null;
+        };
+        Returns: Json;
+      };
+      admin_archive_question: {
+        Args: {
+          p_question_id: string;
+        };
+        Returns: Json;
+      };
+      bulk_import_pyq_questions: {
+        Args: {
+          p_batch_id: string;
+          p_target_paper_id: string;
+          p_format: string;
+          p_rows?: Json;
+          p_duplicate_count?: number;
+          p_invalid_count?: number;
+          p_error_rows?: Json;
+          p_duplicate_rows?: Json;
+          p_allow_mixed_papers?: boolean;
+        };
+        Returns: Json;
+      };
       submit_pyq_attempt: {
         Args: {
           p_question_id: string;
           p_submitted_answer: Json;
+          p_idempotency_key: string;
           p_time_spent_seconds?: number;
         };
         Returns: Json;
@@ -1846,17 +1900,59 @@ export interface Database {
       get_pyq_solution: {
         Args: {
           p_question_id: string;
+          p_attempt_id?: string | null;
         };
         Returns: Json | null;
+      };
+      create_practice_session: {
+        Args: {
+          p_practice_mode: PracticeModeDb;
+          p_title: string;
+          p_question_ids: string[];
+          p_idempotency_key: string;
+          p_reveal_policy?: 'immediate' | 'on_submit';
+          p_is_timed?: boolean;
+          p_time_limit_seconds?: number | null;
+          p_config?: Json;
+        };
+        Returns: Json;
+      };
+      get_practice_session_presentation: {
+        Args: {
+          p_session_id: string;
+        };
+        Returns: {
+          question_id: string;
+          sort_order: number;
+          snapshot_status: string;
+          question_type: QuestionTypeDb | null;
+          stem: string | null;
+          secondary_stem: string | null;
+          passage_text: string | null;
+          options_snapshot: Json;
+          match_right_labels: string[] | null;
+          marks: number | null;
+          negative_marks: number | null;
+          evaluation_mode: 'all_or_nothing' | 'partial_credit' | null;
+        }[];
       };
       save_practice_answer: {
         Args: {
           p_session_id: string;
           p_question_id: string;
-          p_submitted_answer: Json;
-          p_is_answered?: boolean;
+          p_submitted_answer?: Json;
           p_is_marked_for_review?: boolean;
           p_response_time_seconds?: number;
+        };
+        Returns: Json;
+      };
+      commit_practice_answer: {
+        Args: {
+          p_session_id: string;
+          p_question_id: string;
+          p_submitted_answer: Json;
+          p_response_time_seconds?: number;
+          p_idempotency_key?: string | null;
         };
         Returns: Json;
       };
@@ -1864,6 +1960,7 @@ export interface Database {
         Args: {
           p_session_id: string;
           p_elapsed_seconds?: number;
+          p_idempotency_key?: string | null;
         };
         Returns: Json;
       };
@@ -1873,6 +1970,7 @@ export interface Database {
         };
         Returns: {
           question_id: string;
+          snapshot_status?: string;
           correct_option_labels: string[];
           structured_answer: Json;
           explanation: string | null;
@@ -1893,22 +1991,45 @@ export interface Database {
       };
       bulk_import_bank_questions: {
         Args: {
+          p_batch_id: string;
           p_target_paper_id: string;
           p_format: string;
           p_source_type: string;
-          p_total_rows: number;
-          p_valid_rows?: Json;
+          p_rows?: Json;
           p_duplicate_count?: number;
           p_invalid_count?: number;
           p_error_rows?: Json;
+          p_duplicate_rows?: Json;
+          p_allow_mixed_papers?: boolean;
         };
         Returns: Json;
       };
       start_mock_attempt: {
         Args: {
           p_mock_test_id: string;
+          p_idempotency_key: string;
         };
         Returns: Json;
+      };
+      get_mock_attempt_presentation: {
+        Args: {
+          p_attempt_id: string;
+        };
+        Returns: {
+          question_id: string;
+          source_section_id: string | null;
+          sort_order: number;
+          snapshot_status: string;
+          question_type: QuestionTypeDb | null;
+          stem: string | null;
+          secondary_stem: string | null;
+          passage_text: string | null;
+          options_snapshot: Json;
+          match_right_labels: string[] | null;
+          marks: number | null;
+          negative_marks: number | null;
+          evaluation_mode: 'all_or_nothing' | 'partial_credit' | null;
+        }[];
       };
       save_mock_answer: {
         Args: {
@@ -1916,7 +2037,6 @@ export interface Database {
           p_question_id: string;
           p_submitted_answer?: Json;
           p_is_visited?: boolean;
-          p_is_answered?: boolean;
           p_is_marked_for_review?: boolean;
           p_response_time_seconds?: number;
           p_current_section_id?: string | null;
@@ -1928,6 +2048,7 @@ export interface Database {
         Args: {
           p_attempt_id: string;
           p_auto_submit?: boolean;
+          p_idempotency_key?: string | null;
         };
         Returns: Json;
       };
@@ -1937,11 +2058,36 @@ export interface Database {
         };
         Returns: {
           question_id: string;
+          snapshot_status?: string;
           correct_option_labels: string[];
           structured_answer: Json;
           explanation: string | null;
           verified_answer_key: string | null;
         }[];
+      };
+      admin_save_mock_bundle: {
+        Args: {
+          p_mock_id?: string | null;
+          p_mock_meta?: Json;
+          p_sections?: Json;
+          p_idempotency_key?: string | null;
+        };
+        Returns: Database['public']['Tables']['mock_tests']['Row'];
+      };
+      admin_set_mock_status: {
+        Args: {
+          p_mock_id: string;
+          p_new_status: ContentStatusDb;
+          p_idempotency_key?: string | null;
+        };
+        Returns: Database['public']['Tables']['mock_tests']['Row'];
+      };
+      admin_archive_mock: {
+        Args: {
+          p_mock_id: string;
+          p_idempotency_key?: string | null;
+        };
+        Returns: Database['public']['Tables']['mock_tests']['Row'];
       };
       clone_mock_test: {
         Args: {
@@ -1949,6 +2095,18 @@ export interface Database {
           p_new_title?: string | null;
         };
         Returns: Database['public']['Tables']['mock_tests']['Row'];
+      };
+      admin_suspend_account: {
+        Args: {
+          p_target_user_id: string;
+        };
+        Returns: Json;
+      };
+      admin_request_account_reactivation: {
+        Args: {
+          p_target_user_id: string;
+        };
+        Returns: Json;
       };
     };
     Enums: {

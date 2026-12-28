@@ -20,44 +20,12 @@ describe('Phase 5 Question Bank & Practice Engine Services (mocked client)', () 
     vi.clearAllMocks();
   });
 
-  it('duplicateBankQuestion clones question fields, options, and protected answer key as draft', async () => {
+  it('duplicateBankQuestion clones question fields, options, and protected answer key as draft via admin_save_question_bundle', async () => {
     const { duplicateBankQuestion } = await import('../questionBankService');
 
-    const insertedPayloads: Record<string, unknown>[] = [];
-    mockFrom.mockImplementation((table: string) => {
-      if (table === 'questions') {
-        return {
-          insert: (payload: Record<string, unknown>) => {
-            insertedPayloads.push(payload);
-            return {
-              select: () => ({
-                single: () =>
-                  Promise.resolve({
-                    data: { ...payload, id: 'q-cloned' },
-                    error: null,
-                  }),
-              }),
-            };
-          },
-        };
-      }
-      if (table === 'question_options') {
-        return {
-          insert: (rows: unknown[]) => ({
-            select: () => Promise.resolve({ data: rows, error: null }),
-          }),
-        };
-      }
-      if (table === 'question_answer_keys') {
-        return {
-          insert: (payload: Record<string, unknown>) => ({
-            select: () => ({
-              single: () => Promise.resolve({ data: payload, error: null }),
-            }),
-          }),
-        };
-      }
-      return {};
+    mockRpc.mockResolvedValueOnce({
+      data: { question_id: 'q-cloned', status: 'draft' },
+      error: null,
     });
 
     const cloned = await duplicateBankQuestion(
@@ -118,10 +86,17 @@ describe('Phase 5 Question Bank & Practice Engine Services (mocked client)', () 
     );
 
     expect(cloned.question.id).toBe('q-cloned');
-    expect(insertedPayloads[0]).toMatchObject({
-      status: 'draft',
-      duplicated_from_id: 'q-orig',
-    });
+    expect(mockRpc).toHaveBeenCalledWith(
+      'admin_save_question_bundle',
+      expect.objectContaining({
+        p_question_id: null,
+        p_question: expect.objectContaining({
+          status: 'draft',
+          duplicated_from_id: 'q-orig',
+        }),
+        p_idempotency_key: expect.any(String),
+      }),
+    );
   });
 
   it('bulkImportBankQuestionsWithAudit invokes atomic RPC with error rows and audit summary', async () => {
@@ -131,8 +106,10 @@ describe('Phase 5 Question Bank & Practice Engine Services (mocked client)', () 
       data: {
         job_id: 'job-atomic-1',
         imported_count: 1,
-        invalid_count: 1,
-        duplicate_count: 1,
+        server_failed_count: 0,
+        server_duplicate_count: 0,
+        client_precheck_invalid_rows: 1,
+        client_precheck_duplicate_rows: 1,
         status: 'partial',
       },
       error: null,
@@ -183,12 +160,13 @@ describe('Phase 5 Question Bank & Practice Engine Services (mocked client)', () 
     expect(mockRpc).toHaveBeenCalledWith(
       'bulk_import_bank_questions',
       expect.objectContaining({
+        p_batch_id: expect.any(String),
         p_target_paper_id: '11111111-1111-4111-8111-111111111111',
         p_format: 'json',
         p_source_type: 'verified_practice',
-        p_total_rows: 3,
         p_duplicate_count: 1,
         p_invalid_count: 1,
+        p_allow_mixed_papers: false,
       }),
     );
     expect(summary.jobId).toBe('job-atomic-1');
@@ -197,7 +175,7 @@ describe('Phase 5 Question Bank & Practice Engine Services (mocked client)', () 
     expect(summary.invalidCount).toBe(1);
   });
 
-  it('createPracticeSession queries safe question columns without answer keys and inserts session links', async () => {
+  it('createPracticeSession queries safe question columns without tolerance or answer keys and delegates creation via RPC', async () => {
     const { createPracticeSession } = await import('../practiceSessionService');
 
     let selectedCols = '';
@@ -223,17 +201,23 @@ describe('Phase 5 Question Bank & Practice Engine Services (mocked client)', () 
       }
       if (table === 'practice_sessions') {
         return {
-          insert: (payload: Record<string, unknown>) => ({
-            select: () => ({
-              single: () => Promise.resolve({ data: { id: 'sess-1', ...payload }, error: null }),
+          select: () => ({
+            eq: () => ({
+              single: () =>
+                Promise.resolve({
+                  data: { id: 'sess-1', title: 'Research Ethics Set', status: 'active' },
+                  error: null,
+                }),
             }),
           }),
         };
       }
-      if (table === 'practice_session_questions') {
-        return { insert: vi.fn().mockResolvedValue({ error: null }) };
-      }
       return {};
+    });
+
+    mockRpc.mockResolvedValueOnce({
+      data: { session_id: 'sess-1', status: 'active', total_questions: 2, max_marks: 4 },
+      error: null,
     });
 
     const session = await createPracticeSession({
@@ -250,6 +234,15 @@ describe('Phase 5 Question Bank & Practice Engine Services (mocked client)', () 
     expect(session.id).toBe('sess-1');
     expect(selectedCols).not.toContain('correct_option_labels');
     expect(selectedCols).not.toContain('structured_answer');
+    expect(selectedCols).not.toContain('numerical_tolerance');
+    expect(mockRpc).toHaveBeenCalledWith(
+      'create_practice_session',
+      expect.objectContaining({
+        p_practice_mode: 'topic',
+        p_question_ids: ['q1', 'q2'],
+        p_idempotency_key: expect.any(String),
+      }),
+    );
   });
 
   it('savePracticeAnswerRpc, submitPracticeSessionRpc (idempotent), and review RPC delegate safely to Postgres', async () => {
@@ -337,43 +330,8 @@ describe('Phase 5 Question Bank & Practice Engine Services (mocked client)', () 
     } = await import('../practiceSessionService');
     const { listAdminPyqs, listStudentPyqs } = await import('../pyqService');
 
-    // ISSUE-14: updateBankQuestion downgrades unverified ai_generated_draft from published -> review
-    let updatedQPayload: Record<string, unknown> | null = null;
-    mockFrom.mockImplementation((table: string) => {
-      if (table === 'questions') {
-        return {
-          update: (p: Record<string, unknown>) => {
-            updatedQPayload = p;
-            return { eq: () => Promise.resolve({ error: null }) };
-          },
-          select: (cols: string) => ({
-            eq: () => ({
-              order: () => Promise.resolve({ data: [], error: null, cols }),
-            }),
-            order: () => Promise.resolve({ data: [], error: null, cols }),
-          }),
-        };
-      }
-      if (table === 'question_options') {
-        return {
-          delete: () => ({ eq: () => Promise.resolve({ error: null }) }),
-          insert: () => Promise.resolve({ error: null }),
-          select: () => ({ order: () => Promise.resolve({ data: [], error: null }) }),
-        };
-      }
-      if (table === 'question_answer_keys') {
-        return {
-          upsert: () => Promise.resolve({ error: null }),
-          select: () => Promise.resolve({ data: [], error: null }),
-        };
-      }
-      if (table === 'previous_year_questions') {
-        return {
-          select: () => ({ order: () => Promise.resolve({ data: [], error: null }) }),
-        };
-      }
-      return {};
-    });
+    // ISSUE-14: updateBankQuestion downgrades unverified ai_generated_draft from published -> review via admin_save_question_bundle RPC
+    mockRpc.mockResolvedValueOnce({ data: { question_id: 'q-ai-1', status: 'review' }, error: null });
 
     await updateBankQuestion('q-ai-1', {
       paper_id: 'p1',
@@ -391,7 +349,13 @@ describe('Phase 5 Question Bank & Practice Engine Services (mocked client)', () 
       options: [],
       correct_option_labels: ['A'],
     });
-    expect(updatedQPayload).toMatchObject({ status: 'review', explanation: null });
+    expect(mockRpc).toHaveBeenCalledWith(
+      'admin_save_question_bundle',
+      expect.objectContaining({
+        p_question_id: 'q-ai-1',
+        p_question: expect.objectContaining({ status: 'review' }),
+      }),
+    );
 
     await expect(
       updateQuestionStatus('q-ai-1', 'published', {
@@ -400,14 +364,13 @@ describe('Phase 5 Question Bank & Practice Engine Services (mocked client)', () 
       }),
     ).rejects.toThrow(/must be reviewed and verified/i);
 
-    // ISSUE-3: Admin/Student PYQ readers exclude explanation, is_correct, verified_answer_key from public tables
+    // ISSUE-3: Admin PYQ uses admin_list_questions_with_keys RPC; Student PYQ excludes secrets & tolerance
     const publicSelectCalls: { table: string; cols: string }[] = [];
+    mockRpc.mockResolvedValueOnce({ data: [], error: null });
     mockFrom.mockImplementation((table: string) => {
       const chain = {
         select: (cols: string) => {
-          if (table !== 'question_answer_keys') {
-            publicSelectCalls.push({ table, cols });
-          }
+          publicSelectCalls.push({ table, cols });
           return chain;
         },
         eq: () => chain,
@@ -424,14 +387,34 @@ describe('Phase 5 Question Bank & Practice Engine Services (mocked client)', () 
           !c.cols.includes('is_correct') &&
           !c.cols.includes('verified_answer_key') &&
           !c.cols.includes('explanation') &&
+          !c.cols.includes('numerical_tolerance') &&
           !c.cols.includes('match_pair_key'),
       ),
     ).toBe(true);
 
-    // ISSUE-9: pause/resume call server-authoritative RPCs without trusting client clocks
+    // ISSUE-9: pause/resume + fetchPracticeSessionDetail presentation RPC
     mockRpc
       .mockResolvedValueOnce({ data: { id: 'sess-1', status: 'paused' }, error: null })
-      .mockResolvedValueOnce({ data: { id: 'sess-1', status: 'active' }, error: null });
+      .mockResolvedValueOnce({ data: { id: 'sess-1', status: 'active' }, error: null })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            question_id: 'q-rev',
+            sort_order: 1,
+            snapshot_status: 'COMPLETE_IMMUTABLE_SNAPSHOT',
+            question_type: 'single_correct',
+            stem: 'Immutable S',
+            secondary_stem: null,
+            passage_text: null,
+            options_snapshot: [],
+            match_right_labels: null,
+            marks: 2,
+            negative_marks: 0,
+            evaluation_mode: 'all_or_nothing',
+          },
+        ],
+        error: null,
+      });
     const paused = await pausePracticeSession('sess-1');
     const resumed = await resumePracticeSession('sess-1');
     expect(paused.status).toBe('paused');

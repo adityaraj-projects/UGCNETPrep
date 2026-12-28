@@ -257,17 +257,28 @@ export function StudentMockSimulatorPage() {
 
       setSaveStatus('saving');
       try {
-        await saveMockAnswerRpc({
+        const res = await saveMockAnswerRpc({
           attemptId,
           questionId: question.id,
           submittedAnswer: payload as unknown as Json,
           isVisited: true,
-          isAnswered,
           isMarkedForReview,
           responseTimeSeconds: spent,
           currentSectionId: question.section_id,
           currentQuestionIndex: targetIdx,
         });
+        if (
+          res &&
+          typeof res === 'object' &&
+          !Array.isArray(res) &&
+          (res as Record<string, unknown>).expired_attempt_auto_submitted === true
+        ) {
+          await queryClient.invalidateQueries({ queryKey: ['student', 'mock_attempt', attemptId] });
+          await queryClient.invalidateQueries({
+            queryKey: ['student', 'mock_attempt_review', attemptId],
+          });
+          return false;
+        }
         if (latestSeqRef.current.get(question.id) === requestSeq) {
           markLocalDraftSynced(storageKey, question.id, requestSeq);
           setSaveStatus('saved');
@@ -338,7 +349,6 @@ export function StudentMockSimulatorPage() {
             questionId,
             submittedAnswer: entry.answer as unknown as Json,
             isVisited: true,
-            isAnswered: entry.isAnswered,
             isMarkedForReview: entry.isMarkedForReview,
             responseTimeSeconds: 0,
             currentSectionId: match.q.section_id,
@@ -385,13 +395,11 @@ export function StudentMockSimulatorPage() {
       if (!isSubmitted && !dbAnswerMap.get(nextQ.id)?.is_visited && !visitedLocal[nextQ.id]) {
         const ans = getEffectiveAnswer(nextQ.id);
         const marked = getEffectiveReviewFlag(nextQ.id);
-        const isAnswered = isPayloadAnswered(nextQ.question_type, ans);
         void saveMockAnswerRpc({
           attemptId,
           questionId: nextQ.id,
           submittedAnswer: ans as unknown as Json,
           isVisited: true,
-          isAnswered,
           isMarkedForReview: marked,
           responseTimeSeconds: 0,
           currentSectionId: nextQ.section_id,

@@ -10,12 +10,18 @@ import type {
   VerificationStatusDb,
 } from '../lib/supabase/types';
 import {
-  SAFE_OPTION_PUBLIC_COLS,
-  SAFE_QUESTION_PUBLIC_COLS,
+  deriveMatchRightLabels,
+  type AdminQuestionRpcItem,
   type QuestionAnswerKeyRow,
   type QuestionOptionRow,
   type QuestionRow,
 } from './pyqService';
+
+function generateIdempotencyUuid(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
 
 export type QuestionBankRow = Database['public']['Tables']['question_banks']['Row'];
 export type QuestionBankInsert = Database['public']['Tables']['question_banks']['Insert'];
@@ -52,55 +58,94 @@ export async function createQuestionBank(payload: QuestionBankInsert): Promise<Q
 export async function listAdminBankQuestions(options?: {
   limit?: number;
   offset?: number;
+  sourceType?: QuestionSourceTypeDb;
+  paperId?: string;
+  status?: ContentStatusDb;
 }): Promise<AdminBankQuestionRecord[]> {
   const client = requireSupabase();
-  const limit = options?.limit ?? 200;
-  const offset = options?.offset ?? 0;
+  const requestedLimit = Math.max(1, options?.limit ?? 200);
+  const startOffset = Math.max(0, options?.offset ?? 0);
+  const rpcItems: AdminQuestionRpcItem[] = [];
 
-  const { data: questions, error: qErr } = await client
-    .from('questions')
-    .select(SAFE_QUESTION_PUBLIC_COLS)
-    .order('updated_at', { ascending: false })
-    .range(offset, offset + limit - 1);
-  if (qErr) throw new Error(qErr.message);
-
-  const qList = (questions ?? []).map((q) => ({ ...q, explanation: null }));
-  const qIds = qList.map((q) => q.id);
-  if (qIds.length === 0) return [];
-
-  const [optRes, keyRes] = await Promise.all([
-    client
-      .from('question_options')
-      .select(SAFE_OPTION_PUBLIC_COLS)
-      .in('question_id', qIds)
-      .order('sort_order', { ascending: true }),
-    client.from('question_answer_keys').select('*').in('question_id', qIds),
-  ]);
-
-  if (optRes.error) throw new Error(optRes.error.message);
-  if (keyRes.error) throw new Error(keyRes.error.message);
-
-  const keyMap = new Map((keyRes.data ?? []).map((k) => [k.question_id, k]));
-  const optMap = new Map<string, QuestionOptionRow[]>();
-  for (const opt of optRes.data ?? []) {
-    const keyRow = keyMap.get(opt.question_id);
-    const pairs = (keyRow?.structured_answer as Record<string, unknown> | undefined)?.pairs as
-      | Record<string, string>
-      | undefined;
-    const list = optMap.get(opt.question_id) ?? [];
-    list.push({
-      ...opt,
-      match_pair_key: pairs?.[opt.option_label] ?? null,
-      is_correct: false,
+  // Enforce PROP-LIM-01 (max 200 per RPC call) while allowing callers to paginate cleanly
+  let fetched = 0;
+  while (fetched < requestedLimit) {
+    const batchLimit = Math.min(200, requestedLimit - fetched);
+    const { data, error } = await client.rpc('admin_list_questions_with_keys', {
+      p_source_type: options?.sourceType ?? null,
+      p_paper_id: options?.paperId ?? null,
+      p_status: options?.status ?? null,
+      p_question_ids: null,
+      p_limit: batchLimit,
+      p_offset: startOffset + fetched,
     });
-    optMap.set(opt.question_id, list);
+    if (error) throw new Error(error.message);
+    const batch = Array.isArray(data) ? (data as unknown as AdminQuestionRpcItem[]) : [];
+    rpcItems.push(...batch);
+    fetched += batch.length;
+    if (batch.length < batchLimit) break;
   }
 
-  return qList.map((question) => ({
-    question,
-    options: optMap.get(question.id) ?? [],
-    answerKey: keyMap.get(question.id) ?? null,
-  }));
+  return rpcItems.map((item) => {
+    const ak = item.answer_key ?? null;
+    const pairs = ((ak?.structured_answer as Record<string, unknown> | undefined)?.pairs ?? {}) as Record<
+      string,
+      string
+    >;
+    const question: QuestionRow = {
+      id: item.id,
+      question_bank_id: item.question_bank_id,
+      exam_cycle_id: item.exam_cycle_id,
+      paper_id: item.paper_id,
+      subject_id: item.subject_id,
+      unit_id: item.unit_id,
+      topic_id: item.topic_id,
+      subtopic_id: item.subtopic_id,
+      question_type: item.question_type,
+      source_type: item.source_type,
+      stem: item.stem,
+      secondary_stem: item.secondary_stem,
+      passage_text: item.passage_text,
+      match_right_labels: item.match_right_labels ?? null,
+      difficulty_level: item.difficulty_level,
+      marks: item.marks,
+      negative_marks: item.negative_marks,
+      evaluation_mode: item.evaluation_mode,
+      numerical_tolerance: item.numerical_tolerance,
+      explanation: null,
+      duplicated_from_id: item.duplicated_from_id,
+      language: item.language,
+      source_reference: item.source_reference,
+      verification_status: item.verification_status,
+      status: item.status,
+      created_by: item.created_by,
+      created_at: item.created_at,
+      updated_at: item.updated_at,
+    };
+    const optionsList: QuestionOptionRow[] = (item.options ?? []).map((opt) => ({
+      id: opt.id,
+      question_id: item.id,
+      option_label: opt.option_label,
+      option_text: opt.option_text,
+      match_pair_key: pairs[opt.option_label] ?? opt.match_pair_key ?? null,
+      is_correct: false,
+      sort_order: opt.sort_order,
+      created_at: item.created_at,
+      updated_at: item.updated_at,
+    }));
+    const answerKey: QuestionAnswerKeyRow | null = ak
+      ? {
+          question_id: item.id,
+          correct_option_labels: ak.correct_option_labels ?? [],
+          structured_answer: ak.structured_answer ?? {},
+          explanation: ak.explanation ?? null,
+          verified_answer_key: ak.verified_answer_key ?? null,
+          created_at: item.created_at,
+          updated_at: item.updated_at,
+        }
+      : null;
+    return { question, options: optionsList, answerKey };
+  });
 }
 
 export interface SaveBankQuestionPayload {
@@ -133,20 +178,27 @@ export interface SaveBankQuestionPayload {
   created_by?: string | null;
 }
 
-export async function createBankQuestion(
-  payload: SaveBankQuestionPayload,
-): Promise<AdminBankQuestionRecord> {
-  const client = requireSupabase();
+function buildBankBundleArgs(
+  questionId: string | null,
+  payload: Omit<SaveBankQuestionPayload, 'created_by'>,
+  safeStatus: ContentStatusDb,
+) {
+  const rightLabels =
+    payload.question_type === 'match_following'
+      ? deriveMatchRightLabels(payload.options, payload.structured_answer)
+      : undefined;
 
-  // Safety guard: never allow AI draft to auto-publish or masquerade as official_pyq
-  const safeStatus: ContentStatusDb =
-    payload.source_type === 'ai_generated_draft' && payload.status === 'published'
-      ? 'review'
-      : payload.status;
+  const baseStruct =
+    payload.structured_answer && typeof payload.structured_answer === 'object' && !Array.isArray(payload.structured_answer)
+      ? { ...(payload.structured_answer as Record<string, unknown>) }
+      : {};
+  if (rightLabels && rightLabels.length > 0 && !Array.isArray(baseStruct.right_labels)) {
+    baseStruct.right_labels = rightLabels;
+  }
 
-  const { data: qData, error: qErr } = await client
-    .from('questions')
-    .insert({
+  return {
+    p_question_id: questionId,
+    p_question: {
       question_bank_id: payload.question_bank_id ?? null,
       exam_cycle_id: payload.exam_cycle_id ?? null,
       paper_id: payload.paper_id,
@@ -165,59 +217,106 @@ export async function createBankQuestion(
       numerical_tolerance: payload.numerical_tolerance,
       duplicated_from_id: payload.duplicated_from_id ?? null,
       language: payload.language,
-      explanation: null, // Protected inside question_answer_keys
       source_reference: payload.source_reference ?? null,
       verification_status: payload.verification_status,
       status: safeStatus,
-      created_by: payload.created_by ?? null,
-    })
-    .select(SAFE_QUESTION_PUBLIC_COLS)
-    .single();
-  if (qErr) throw new Error(qErr.message);
+      ...(rightLabels && rightLabels.length > 0 ? { match_right_labels: rightLabels } : {}),
+    } as Json,
+    p_options: payload.options.map((opt, idx) => ({
+      option_label: opt.option_label,
+      option_text: opt.option_text,
+      sort_order: idx + 1,
+    })) as Json,
+    p_answer_key: {
+      correct_option_labels: payload.correct_option_labels,
+      structured_answer: baseStruct as Json,
+      ...(rightLabels && rightLabels.length > 0 ? { right_labels: rightLabels } : {}),
+      explanation: payload.explanation ?? null,
+      verified_answer_key: payload.verified_answer_key ?? null,
+    } as Json,
+    p_pyq: null,
+    p_idempotency_key: generateIdempotencyUuid(),
+  };
+}
 
-  let insertedOptions: QuestionOptionRow[] = [];
-  if (payload.options.length > 0) {
-    const { data: optData, error: optErr } = await client
-      .from('question_options')
-      .insert(
-        payload.options.map((opt, idx) => ({
-          question_id: qData.id,
-          option_label: opt.option_label,
-          option_text: opt.option_text,
-          match_pair_key: opt.match_pair_key ?? null,
-          is_correct: false,
-          sort_order: idx + 1,
-        })),
-      )
-      .select(SAFE_OPTION_PUBLIC_COLS);
-    if (optErr) throw new Error(optErr.message);
-    insertedOptions = (optData ?? []).map((o) => ({
-      ...o,
+export async function createBankQuestion(
+  payload: SaveBankQuestionPayload,
+): Promise<AdminBankQuestionRecord> {
+  const client = requireSupabase();
+
+  // Safety guard: never allow AI draft to auto-publish or masquerade as official_pyq
+  const safeStatus: ContentStatusDb =
+    payload.source_type === 'ai_generated_draft' && payload.status === 'published'
+      ? 'review'
+      : payload.status;
+
+  const { data, error } = await client.rpc(
+    'admin_save_question_bundle',
+    buildBankBundleArgs(null, payload, safeStatus),
+  );
+  if (error) throw new Error(error.message);
+
+  const res = data as { question_id: string; status: ContentStatusDb };
+  const questionId = res.question_id;
+  const nowIso = new Date().toISOString();
+
+  return {
+    question: {
+      id: questionId,
+      question_bank_id: payload.question_bank_id ?? null,
+      exam_cycle_id: payload.exam_cycle_id ?? null,
+      paper_id: payload.paper_id,
+      subject_id: payload.subject_id ?? null,
+      unit_id: payload.unit_id ?? null,
+      topic_id: payload.topic_id ?? null,
+      subtopic_id: payload.subtopic_id ?? null,
+      question_type: payload.question_type,
+      source_type: payload.source_type,
+      stem: payload.stem,
+      secondary_stem: payload.secondary_stem ?? null,
+      passage_text: null,
+      match_right_labels:
+        payload.question_type === 'match_following'
+          ? (deriveMatchRightLabels(payload.options, payload.structured_answer) ?? null)
+          : null,
+      difficulty_level: payload.difficulty_level,
+      marks: payload.marks,
+      negative_marks: payload.negative_marks,
+      evaluation_mode: payload.evaluation_mode,
+      numerical_tolerance: payload.numerical_tolerance,
+      explanation: null,
+      duplicated_from_id: payload.duplicated_from_id ?? null,
+      language: payload.language,
+      source_reference: payload.source_reference ?? null,
+      verification_status: payload.verification_status,
+      status: res.status ?? safeStatus,
+      created_by: payload.created_by ?? null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
+    options: payload.options.map((opt, idx) => ({
+      id: `${questionId}-opt-${idx + 1}`,
+      question_id: questionId,
+      option_label: opt.option_label,
+      option_text: opt.option_text,
       match_pair_key:
         (payload.structured_answer as Record<string, Record<string, string>> | undefined)?.pairs?.[
-          o.option_label
-        ] ?? null,
+          opt.option_label
+        ] ?? opt.match_pair_key ?? null,
       is_correct: false,
-    }));
-  }
-
-  const { data: keyData, error: keyErr } = await client
-    .from('question_answer_keys')
-    .insert({
-      question_id: qData.id,
+      sort_order: idx + 1,
+      created_at: nowIso,
+      updated_at: nowIso,
+    })),
+    answerKey: {
+      question_id: questionId,
       correct_option_labels: payload.correct_option_labels,
       structured_answer: payload.structured_answer ?? {},
       explanation: payload.explanation ?? null,
       verified_answer_key: payload.verified_answer_key ?? null,
-    })
-    .select('*')
-    .single();
-  if (keyErr) throw new Error(keyErr.message);
-
-  return {
-    question: { ...qData, explanation: null },
-    options: insertedOptions,
-    answerKey: keyData,
+      created_at: nowIso,
+      updated_at: nowIso,
+    },
   };
 }
 
@@ -236,65 +335,11 @@ export async function updateBankQuestion(
       ? 'review'
       : payload.status;
 
-  const { error: qErr } = await client
-    .from('questions')
-    .update({
-      question_bank_id: payload.question_bank_id ?? null,
-      exam_cycle_id: payload.exam_cycle_id ?? null,
-      paper_id: payload.paper_id,
-      subject_id: payload.subject_id ?? null,
-      unit_id: payload.unit_id ?? null,
-      topic_id: payload.topic_id ?? null,
-      subtopic_id: payload.subtopic_id ?? null,
-      source_type: payload.source_type,
-      question_type: payload.question_type,
-      stem: payload.stem,
-      secondary_stem: payload.secondary_stem ?? null,
-      difficulty_level: payload.difficulty_level,
-      marks: payload.marks,
-      negative_marks: payload.negative_marks,
-      evaluation_mode: payload.evaluation_mode,
-      numerical_tolerance: payload.numerical_tolerance,
-      language: payload.language,
-      explanation: null,
-      source_reference: payload.source_reference ?? null,
-      verification_status: payload.verification_status,
-      status: safeStatus,
-    })
-    .eq('id', questionId);
-  if (qErr) throw new Error(qErr.message);
-
-  const { error: delErr } = await client
-    .from('question_options')
-    .delete()
-    .eq('question_id', questionId);
-  if (delErr) throw new Error(delErr.message);
-
-  if (payload.options.length > 0) {
-    const { error: optErr } = await client.from('question_options').insert(
-      payload.options.map((opt, idx) => ({
-        question_id: questionId,
-        option_label: opt.option_label,
-        option_text: opt.option_text,
-        match_pair_key: opt.match_pair_key ?? null,
-        is_correct: false,
-        sort_order: idx + 1,
-      })),
-    );
-    if (optErr) throw new Error(optErr.message);
-  }
-
-  const { error: keyErr } = await client.from('question_answer_keys').upsert(
-    {
-      question_id: questionId,
-      correct_option_labels: payload.correct_option_labels,
-      structured_answer: payload.structured_answer ?? {},
-      explanation: payload.explanation ?? null,
-      verified_answer_key: payload.verified_answer_key ?? null,
-    },
-    { onConflict: 'question_id' },
+  const { error } = await client.rpc(
+    'admin_save_question_bundle',
+    buildBankBundleArgs(questionId, payload, safeStatus),
   );
-  if (keyErr) throw new Error(keyErr.message);
+  if (error) throw new Error(error.message);
 }
 
 export async function duplicateBankQuestion(
@@ -355,13 +400,19 @@ export async function updateQuestionStatus(
     );
   }
   const client = requireSupabase();
-  const { error } = await client.from('questions').update({ status }).eq('id', questionId);
+  const { error } = await client.rpc('admin_set_question_status', {
+    p_question_id: questionId,
+    p_status: status,
+    p_verification_status: recordContext?.verificationStatus ?? null,
+  });
   if (error) throw new Error(error.message);
 }
 
 export async function deleteBankQuestion(questionId: string): Promise<void> {
   const client = requireSupabase();
-  const { error } = await client.from('questions').delete().eq('id', questionId);
+  const { error } = await client.rpc('admin_archive_question', {
+    p_question_id: questionId,
+  });
   if (error) throw new Error(error.message);
 }
 
@@ -371,42 +422,96 @@ export async function bulkImportBankQuestionsWithAudit(params: {
   paperId: string;
   sourceType: QuestionSourceTypeDb;
   previewRows: (BankImportPreviewRow | PyqImportPreviewRow)[];
+  batchId?: string;
 }): Promise<{ jobId: string; importedCount: number; invalidCount: number; duplicateCount: number }> {
   const client = requireSupabase();
   const validRows = params.previewRows.filter((r) => r.status === 'valid' && r.parsed);
   const invalidRows = params.previewRows.filter((r) => r.status === 'invalid');
   const duplicateRows = params.previewRows.filter((r) => r.status === 'duplicate');
-  const errorEntries = [...invalidRows, ...duplicateRows];
 
-  // ISSUE-15: Execute atomic transactional import + audit logging via PostgreSQL RPC
+  const formattedRows = validRows.map((row) => {
+    const p = row.parsed!;
+    const rightLabels =
+      p.question_type === 'match_following'
+        ? deriveMatchRightLabels(p.options, p.structured_answer as Json)
+        : undefined;
+    const baseStruct =
+      p.structured_answer && typeof p.structured_answer === 'object'
+        ? { ...(p.structured_answer as Record<string, unknown>) }
+        : {};
+    if (rightLabels && rightLabels.length > 0 && !Array.isArray(baseStruct.right_labels)) {
+      baseStruct.right_labels = rightLabels;
+    }
+    return {
+      source_row_number: row.rowNumber,
+      question: {
+        paper_id: params.paperId,
+        question_type: p.question_type,
+        source_type: params.sourceType,
+        stem: p.stem,
+        secondary_stem: p.secondary_stem ?? null,
+        difficulty_level: p.difficulty_level,
+        marks: p.marks,
+        negative_marks: p.negative_marks,
+        evaluation_mode: 'evaluation_mode' in p ? p.evaluation_mode : 'all_or_nothing',
+        numerical_tolerance: 'numerical_tolerance' in p ? p.numerical_tolerance : 0,
+        language: p.language,
+        source_reference: p.source_reference ?? null,
+        verification_status: p.verification_status,
+        status: 'draft',
+        ...(rightLabels && rightLabels.length > 0 ? { match_right_labels: rightLabels } : {}),
+      },
+      options: p.options.map((o, oIdx) => ({
+        option_label: o.option_label,
+        option_text: o.option_text,
+        sort_order: oIdx + 1,
+      })),
+      answer_key: {
+        correct_option_labels: p.correct_option_labels,
+        structured_answer: baseStruct,
+        ...(rightLabels && rightLabels.length > 0 ? { right_labels: rightLabels } : {}),
+        explanation: p.explanation ?? null,
+      },
+    };
+  });
+
   const { data, error } = await client.rpc('bulk_import_bank_questions', {
+    p_batch_id: params.batchId ?? generateIdempotencyUuid(),
     p_target_paper_id: params.paperId,
     p_format: params.format,
     p_source_type: params.sourceType,
-    p_total_rows: params.previewRows.length,
-    p_valid_rows: validRows.map((r) => r.parsed!) as unknown as Json,
+    p_rows: formattedRows as unknown as Json,
     p_duplicate_count: duplicateRows.length,
     p_invalid_count: invalidRows.length,
-    p_error_rows: errorEntries.map((errRow) => ({
+    p_error_rows: invalidRows.map((errRow) => ({
       row_number: errRow.rowNumber,
       row_summary: errRow.rawSummary,
       error_reason: errRow.errors.join(' | '),
     })) as unknown as Json,
+    p_duplicate_rows: duplicateRows.map((dupRow) => ({
+      row_number: dupRow.rowNumber,
+      row_summary: dupRow.rawSummary,
+      error_reason: dupRow.errors.join(' | ') || 'Client precheck skipped duplicate',
+    })) as unknown as Json,
+    p_allow_mixed_papers: false,
   });
 
   if (error) throw new Error(error.message);
   const result = data as {
     job_id: string;
     imported_count: number;
-    invalid_count: number;
-    duplicate_count: number;
+    server_failed_count?: number;
+    server_duplicate_count?: number;
+    client_precheck_invalid_rows?: number;
+    client_precheck_duplicate_rows?: number;
   };
 
   return {
     jobId: result.job_id,
     importedCount: result.imported_count,
-    invalidCount: result.invalid_count,
-    duplicateCount: result.duplicate_count,
+    invalidCount: (result.server_failed_count ?? 0) + (result.client_precheck_invalid_rows ?? invalidRows.length),
+    duplicateCount:
+      (result.server_duplicate_count ?? 0) + (result.client_precheck_duplicate_rows ?? duplicateRows.length),
   };
 }
 

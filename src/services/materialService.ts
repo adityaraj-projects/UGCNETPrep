@@ -125,16 +125,23 @@ export async function uploadMaterialFileToStorage(
 }
 
 export async function createSignedMaterialUrl(
-  storagePath: string,
+  materialId: string,
   expiresInSeconds = 300,
 ): Promise<string> {
   const client = requireSupabase();
-  const { data, error } = await client.storage
-    .from(STUDY_MATERIALS_BUCKET)
-    .createSignedUrl(storagePath, expiresInSeconds);
+  const clampedTtl = Math.min(300, Math.max(30, Math.round(expiresInSeconds)));
+  const { data, error } = await client.functions.invoke<{
+    signedUrl?: string;
+    error?: string;
+  }>('issue-material-signed-url', {
+    body: {
+      materialId,
+      expiresIn: clampedTtl,
+    },
+  });
   if (error) throw new Error(error.message);
   if (!data?.signedUrl) {
-    throw new Error('Signed URL generation returned empty link.');
+    throw new Error(data?.error ?? 'Signed URL generation returned empty link.');
   }
   return data.signedUrl;
 }

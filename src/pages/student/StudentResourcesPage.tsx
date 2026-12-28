@@ -182,7 +182,7 @@ export function StudentResourcesPage() {
 
       if (material.storage_path) {
         try {
-          const url = await createSignedMaterialUrl(material.storage_path, 300);
+          const url = await createSignedMaterialUrl(material.id, 300);
           setSignedViewerUrl(url);
         } catch (err) {
           setViewerError(err instanceof Error ? err.message : 'Unable to generate signed URL');

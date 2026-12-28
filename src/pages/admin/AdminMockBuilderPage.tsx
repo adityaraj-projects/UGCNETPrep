@@ -43,12 +43,10 @@ import { mockTestSchema, type MockTestFormValues } from '../../lib/validation';
 import { logAdminActivity } from '../../services/adminService';
 import { listExamCycles, listExamPatterns } from '../../services/examService';
 import {
+  adminSaveMockBundleRpc,
   cloneMockTestRpc,
-  createMockTest,
   deleteMockTest,
   listAdminMockTests,
-  saveMockSectionsAndQuestions,
-  updateMockTest,
   updateMockTestMetadataStatus,
   type AdminMockTestBundle,
   type SaveMockStructureSectionInput,
@@ -145,7 +143,7 @@ export function AdminMockBuilderPage() {
   });
   const bankQuery = useQuery({
     queryKey: ['admin', 'question_bank_questions'],
-    queryFn: () => listAdminBankQuestions({ limit: 400 }),
+    queryFn: () => listAdminBankQuestions({ limit: 200 }),
     enabled: isLiveSupabase,
   });
 
@@ -273,10 +271,35 @@ export function AdminMockBuilderPage() {
       };
 
       if (editing) {
-        const updated = await updateMockTest(editing.mockTest.id, payload);
+        const existingSections: SaveMockStructureSectionInput[] =
+          editing.sections.length > 0
+            ? editing.sections.map((sec) => ({
+                id: sec.id,
+                paper_id: sec.paper_id,
+                paper_number: sec.paper_number,
+                title: sec.title,
+                instructions: sec.instructions,
+                sort_order: sec.sort_order,
+                positive_mark: sec.positive_mark,
+                negative_mark: sec.negative_mark,
+                questionIds: editing.questionLinks
+                  .filter((l) => l.section_id === sec.id)
+                  .sort((a, b) => a.sort_order - b.sort_order)
+                  .map((l) => l.question_id),
+              }))
+            : [];
+        const updated = await adminSaveMockBundleRpc({
+          mockId: editing.mockTest.id,
+          mockMeta: payload,
+          sections: existingSections,
+        });
         return updated.id;
       }
-      const created = await createMockTest({ ...payload, created_by: user?.id ?? null });
+      const created = await adminSaveMockBundleRpc({
+        mockId: null,
+        mockMeta: payload,
+        sections: [],
+      });
       return created.id;
     },
     onSuccess: async (mockId) => {
@@ -332,10 +355,38 @@ export function AdminMockBuilderPage() {
   const saveBuilderMutation = useMutation({
     mutationFn: async () => {
       if (!builderTarget) return;
-      await saveMockSectionsAndQuestions(
-        builderTarget.mockTest.id,
-        sectionDrafts.map((s, idx) => ({ ...s, sort_order: idx + 1 })),
-      );
+      const m = builderTarget.mockTest;
+      await adminSaveMockBundleRpc({
+        mockId: m.id,
+        mockMeta: {
+          exam_cycle_id: m.exam_cycle_id,
+          exam_pattern_id: m.exam_pattern_id,
+          paper_id: m.paper_id,
+          subject_id: m.subject_id,
+          unit_id: m.unit_id,
+          topic_id: m.topic_id,
+          title: m.title,
+          description: m.description,
+          instructions: m.instructions,
+          test_mode: m.test_mode,
+          duration_minutes: m.duration_minutes,
+          total_marks: Number(m.total_marks),
+          positive_mark: Number(m.positive_mark),
+          negative_mark: Number(m.negative_mark),
+          negative_marking_enabled: m.negative_marking_enabled,
+          allow_section_switching: m.allow_section_switching,
+          shuffle_questions: m.shuffle_questions,
+          use_question_level_marking: m.use_question_level_marking,
+          schedule_mode: m.schedule_mode,
+          available_from: m.available_from,
+          available_until: m.available_until,
+          answer_release_policy: m.answer_release_policy,
+          answers_released_at: m.answers_released_at,
+          max_attempts: m.max_attempts,
+          status: m.status,
+        },
+        sections: sectionDrafts.map((s, idx) => ({ ...s, sort_order: idx + 1 })),
+      });
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['admin', 'mock_tests'] });

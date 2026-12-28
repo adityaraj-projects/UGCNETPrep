@@ -32,22 +32,31 @@ export interface SafePracticeQuestion {
   stem: string;
   secondary_stem: string | null;
   passage_text: string | null;
+  match_right_labels?: string[] | null;
   difficulty_level: QuestionDifficultyDb;
   marks: number;
   negative_marks: number;
   evaluation_mode: 'all_or_nothing' | 'partial_credit';
-  numerical_tolerance: number;
+  numerical_tolerance?: number;
   language: string;
   source_reference: string | null;
+  snapshot_status?: string;
   options: SafeQuestionOption[];
 }
 
 export interface PracticeReviewItem {
   question_id: string;
+  snapshot_status?: string;
   correct_option_labels: string[];
   structured_answer: Record<string, unknown>;
   explanation: string | null;
   verified_answer_key: string | null;
+}
+
+function generateIdempotencyUuid(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 export interface PracticeSessionConfigInput {
@@ -69,7 +78,7 @@ export interface PracticeSessionConfigInput {
 }
 
 const SAFE_QUESTION_COLUMNS =
-  'id, paper_id, subject_id, unit_id, topic_id, subtopic_id, question_type, source_type, stem, secondary_stem, passage_text, difficulty_level, marks, negative_marks, evaluation_mode, numerical_tolerance, language, source_reference';
+  'id, paper_id, subject_id, unit_id, topic_id, subtopic_id, question_type, source_type, stem, secondary_stem, passage_text, match_right_labels, difficulty_level, marks, negative_marks, evaluation_mode, language, source_reference';
 
 export async function createPracticeSession(
   input: PracticeSessionConfigInput,
@@ -111,49 +120,33 @@ export async function createPracticeSession(
     throw new Error('No published questions match your selected filters.');
   }
 
-  const maxMarks = selected.reduce((sum, q) => sum + Number(q.marks ?? 2), 0);
-  const now = new Date();
-  const expiresAt =
-    input.isTimed && input.timeLimitSeconds
-      ? new Date(now.getTime() + input.timeLimitSeconds * 1000).toISOString()
-      : null;
+  const { data: rpcResp, error: rpcErr } = await client.rpc('create_practice_session', {
+    p_practice_mode: input.mode,
+    p_title: input.title,
+    p_question_ids: selected.map((q) => q.id),
+    p_idempotency_key: generateIdempotencyUuid(),
+    p_reveal_policy: input.revealPolicy,
+    p_is_timed: input.isTimed,
+    p_time_limit_seconds: input.isTimed ? (input.timeLimitSeconds ?? null) : null,
+    p_config: {
+      paperId: input.paperId ?? null,
+      unitIds: input.unitIds ?? [],
+      topicIds: input.topicIds ?? [],
+      difficulty: input.difficulty ?? 'all',
+      formats: input.formats ?? [],
+    } as Json,
+  });
+  if (rpcErr) throw new Error(rpcErr.message);
 
-  const { data: session, error: sErr } = await client
+  const createdMeta = rpcResp as unknown as { session_id: string };
+  const { data: sessionRow, error: sErr } = await client
     .from('practice_sessions')
-    .insert({
-      user_id: input.userId,
-      practice_mode: input.mode,
-      title: input.title,
-      config: {
-        paperId: input.paperId ?? null,
-        unitIds: input.unitIds ?? [],
-        topicIds: input.topicIds ?? [],
-        difficulty: input.difficulty ?? 'all',
-        formats: input.formats ?? [],
-      } as Json,
-      reveal_policy: input.revealPolicy,
-      is_timed: input.isTimed,
-      time_limit_seconds: input.isTimed ? (input.timeLimitSeconds ?? null) : null,
-      expires_at: expiresAt,
-      status: 'active',
-      total_questions: selected.length,
-      unattempted_count: selected.length,
-      max_marks: maxMarks,
-    })
     .select('*')
+    .eq('id', createdMeta.session_id)
     .single();
   if (sErr) throw new Error(sErr.message);
 
-  const { error: linkErr } = await client.from('practice_session_questions').insert(
-    selected.map((q, idx) => ({
-      session_id: session.id,
-      question_id: q.id,
-      sort_order: idx + 1,
-    })),
-  );
-  if (linkErr) throw new Error(linkErr.message);
-
-  return session;
+  return sessionRow;
 }
 
 export async function fetchPracticeSessionDetail(sessionId: string): Promise<{
@@ -164,7 +157,7 @@ export async function fetchPracticeSessionDetail(sessionId: string): Promise<{
 }> {
   const client = requireSupabase();
 
-  const [sessionRes, linksRes, answersRes] = await Promise.all([
+  const [sessionRes, linksRes, answersRes, presRes] = await Promise.all([
     client.from('practice_sessions').select('*').eq('id', sessionId).single(),
     client
       .from('practice_session_questions')
@@ -172,11 +165,15 @@ export async function fetchPracticeSessionDetail(sessionId: string): Promise<{
       .eq('session_id', sessionId)
       .order('sort_order', { ascending: true }),
     client.from('practice_session_answers').select('*').eq('session_id', sessionId),
+    client.rpc('get_practice_session_presentation', {
+      p_session_id: sessionId,
+    }),
   ]);
 
   if (sessionRes.error) throw new Error(sessionRes.error.message);
   if (linksRes.error) throw new Error(linksRes.error.message);
   if (answersRes.error) throw new Error(answersRes.error.message);
+  if (presRes.error) throw new Error(presRes.error.message);
 
   const questionReviewFlags: Record<string, boolean> = {};
   for (const link of linksRes.data ?? []) {
@@ -189,7 +186,12 @@ export async function fetchPracticeSessionDetail(sessionId: string): Promise<{
       Boolean(ans.is_marked_for_review) || Boolean(questionReviewFlags[ans.question_id]);
   }
 
-  const qIds = (linksRes.data ?? []).map((l) => l.question_id);
+  const presRows = presRes.data ?? [];
+  const qIds =
+    presRows.length > 0
+      ? presRows.map((p) => p.question_id)
+      : (linksRes.data ?? []).map((l) => l.question_id);
+
   if (qIds.length === 0) {
     return {
       session: sessionRes.data,
@@ -199,6 +201,66 @@ export async function fetchPracticeSessionDetail(sessionId: string): Promise<{
     };
   }
 
+  const metaRes = await client
+    .from('questions')
+    .select('id, paper_id, subject_id, unit_id, topic_id, subtopic_id, source_type, difficulty_level, language, source_reference')
+    .in('id', qIds);
+
+  const metaMap = new Map((metaRes.data ?? []).map((m) => [m.id, m]));
+
+  if (presRows.length > 0 && presRows[0].stem !== null) {
+    const orderedQuestions: SafePracticeQuestion[] = presRows
+      .filter((row) => row.stem !== null && row.question_type !== null)
+      .map((row) => {
+        const m = metaMap.get(row.question_id);
+        const rawOpts = Array.isArray(row.options_snapshot)
+          ? (row.options_snapshot as unknown as Array<{
+              id: string;
+              option_label: string;
+              option_text: string;
+              sort_order: number;
+            }>)
+          : [];
+        return {
+          id: row.question_id,
+          paper_id: m?.paper_id ?? '',
+          subject_id: m?.subject_id ?? null,
+          unit_id: m?.unit_id ?? null,
+          topic_id: m?.topic_id ?? null,
+          subtopic_id: m?.subtopic_id ?? null,
+          question_type: row.question_type!,
+          source_type: m?.source_type ?? 'verified_practice',
+          stem: row.stem!,
+          secondary_stem: row.secondary_stem,
+          passage_text: row.passage_text,
+          match_right_labels: row.match_right_labels ?? null,
+          difficulty_level: m?.difficulty_level ?? 'moderate',
+          marks: Number(row.marks ?? 2),
+          negative_marks: Number(row.negative_marks ?? 0),
+          evaluation_mode: row.evaluation_mode ?? 'all_or_nothing',
+          language: m?.language ?? 'English',
+          source_reference: m?.source_reference ?? null,
+          snapshot_status: row.snapshot_status,
+          options: rawOpts.map((opt) => ({
+            id: opt.id,
+            question_id: row.question_id,
+            option_label: opt.option_label,
+            option_text: opt.option_text,
+            match_pair_key: null,
+            sort_order: opt.sort_order,
+          })),
+        };
+      });
+
+    return {
+      session: sessionRes.data,
+      questions: orderedQuestions,
+      answers: answersRes.data ?? [],
+      questionReviewFlags,
+    };
+  }
+
+  // Fallback ONLY for legacy un-snapshotted sessions when presRows contain metadata-only legacy status
   const [qRes, optRes] = await Promise.all([
     client.from('questions').select(SAFE_QUESTION_COLUMNS).in('id', qIds),
     client
@@ -223,7 +285,7 @@ export async function fetchPracticeSessionDetail(sessionId: string): Promise<{
     .map((link) => qMap.get(link.question_id))
     .filter((q): q is NonNullable<typeof q> => Boolean(q))
     .map((q) => ({
-      ...(q as Omit<SafePracticeQuestion, 'options'>),
+      ...(q as unknown as Omit<SafePracticeQuestion, 'options'>),
       options: optMap.get(q.id) ?? [],
     }));
 
@@ -239,7 +301,7 @@ export async function savePracticeAnswerRpc(params: {
   sessionId: string;
   questionId: string;
   submittedAnswer: Json;
-  isAnswered: boolean;
+  isAnswered?: boolean;
   isMarkedForReview: boolean;
   responseTimeSeconds?: number;
 }) {
@@ -248,12 +310,50 @@ export async function savePracticeAnswerRpc(params: {
     p_session_id: params.sessionId,
     p_question_id: params.questionId,
     p_submitted_answer: params.submittedAnswer,
-    p_is_answered: params.isAnswered,
     p_is_marked_for_review: params.isMarkedForReview,
     p_response_time_seconds: params.responseTimeSeconds ?? 0,
   });
   if (error) throw new Error(error.message);
   return data;
+}
+
+export async function commitPracticeAnswerRpc(params: {
+  sessionId: string;
+  questionId: string;
+  submittedAnswer: Json;
+  responseTimeSeconds?: number;
+  idempotencyKey?: string;
+}): Promise<{
+  committed: boolean;
+  already_committed?: boolean;
+  question_id: string;
+  is_correct: boolean;
+  marks_awarded: number;
+  correct_option_labels?: string[];
+  structured_answer?: Record<string, unknown>;
+  explanation?: string | null;
+  verified_answer_key?: string | null;
+}> {
+  const client = requireSupabase();
+  const { data, error } = await client.rpc('commit_practice_answer', {
+    p_session_id: params.sessionId,
+    p_question_id: params.questionId,
+    p_submitted_answer: params.submittedAnswer,
+    p_response_time_seconds: params.responseTimeSeconds ?? 0,
+    p_idempotency_key: params.idempotencyKey ?? generateIdempotencyUuid(),
+  });
+  if (error) throw new Error(error.message);
+  return data as unknown as {
+    committed: boolean;
+    already_committed?: boolean;
+    question_id: string;
+    is_correct: boolean;
+    marks_awarded: number;
+    correct_option_labels?: string[];
+    structured_answer?: Record<string, unknown>;
+    explanation?: string | null;
+    verified_answer_key?: string | null;
+  };
 }
 
 // ISSUE-9: Server-authoritative pause/resume via SECURITY DEFINER RPCs (no client clock manipulation)
@@ -278,11 +378,16 @@ export async function resumePracticeSession(
   return data;
 }
 
-export async function submitPracticeSessionRpc(sessionId: string, elapsedSeconds = 0) {
+export async function submitPracticeSessionRpc(
+  sessionId: string,
+  elapsedSeconds = 0,
+  idempotencyKey?: string,
+) {
   const client = requireSupabase();
   const { data, error } = await client.rpc('submit_practice_session', {
     p_session_id: sessionId,
     p_elapsed_seconds: elapsedSeconds,
+    p_idempotency_key: idempotencyKey ?? generateIdempotencyUuid(),
   });
   if (error) throw new Error(error.message);
   return data as unknown as {

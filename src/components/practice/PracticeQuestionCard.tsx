@@ -158,12 +158,12 @@ export function PracticeQuestionCard({
     onChange({ sequence: next });
   };
 
-  // List I items for match_following (match_pair_key is never leaked prior to submission)
+  // List I & independent List II target labels for match_following (match_pair_key is never leaked prior to submission)
   const leftMatchItems = question.options.filter((o) => Boolean(o.option_label));
-  const defaultRightChoices = ['i', 'ii', 'iii', 'iv', 'v'].slice(
-    0,
-    Math.max(2, leftMatchItems.length),
-  );
+  const defaultRightChoices =
+    question.match_right_labels && question.match_right_labels.length > 0
+      ? question.match_right_labels
+      : ['i', 'ii', 'iii', 'iv', 'v'].slice(0, Math.max(2, leftMatchItems.length));
 
   return (
     <Card className="border-slate-200 dark:border-slate-800">
@@ -346,7 +346,8 @@ export function PracticeQuestionCard({
                         size="sm"
                         disabled={isLocked}
                         variant={
-                          (matchPairs[item.option_label] ?? '').trim().toLowerCase() === choice
+                          (matchPairs[item.option_label] ?? '').trim().toLowerCase() ===
+                          choice.trim().toLowerCase()
                             ? 'default'
                             : 'outline'
                         }
@@ -424,7 +425,7 @@ export function PracticeQuestionCard({
               htmlFor={`num-input-${question.id}`}
               className="block text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300"
             >
-              Enter Numerical Value {question.numerical_tolerance > 0 ? `(Tolerance ±${question.numerical_tolerance})` : ''}
+              Enter Numerical Value
             </label>
             <Input
               id={`num-input-${question.id}`}

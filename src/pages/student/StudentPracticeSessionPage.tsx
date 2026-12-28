@@ -33,14 +33,12 @@ import {
   writeLocalDraftEntry,
 } from '../../lib/practiceDraftSync';
 import { createExamPaperCodeMap, formatPaperDisplayLabel } from '../../lib/examPaper';
-import {
-  evaluateQuestionResponse,
-  type SubmittedResponsePayload,
-} from '../../lib/questionEvaluation';
+import { type SubmittedResponsePayload } from '../../lib/questionEvaluation';
 import type { Json } from '../../lib/supabase/types';
 import { cn, formatPercent } from '../../lib/utils';
 import { listStudyMaterials } from '../../services/materialService';
 import {
+  commitPracticeAnswerRpc,
   fetchPracticeSessionDetail,
   fetchPracticeSessionReviewRpc,
   listQuestionBookmarks,
@@ -97,6 +95,9 @@ export function StudentPracticeSessionPage() {
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [elapsedSecondsLocal, setElapsedSecondsLocal] = useState<number>(0);
+  const [committedEvalMap, setCommittedEvalMap] = useState<
+    Record<string, { isCorrect: boolean | null; marksAwarded: number }>
+  >({});
 
   // Per-question debounce timers & monotonic edit sequence numbers (ISSUE-8)
   const autosaveTimersRef = useRef<Map<string, number>>(new Map());
@@ -252,14 +253,22 @@ export function StudentPracticeSessionPage() {
 
       setSaveStatus('saving');
       try {
-        await savePracticeAnswerRpc({
+        const res = await savePracticeAnswerRpc({
           sessionId,
           questionId: question.id,
           submittedAnswer: payload as unknown as Json,
-          isAnswered,
           isMarkedForReview,
           responseTimeSeconds: spent,
         });
+        if (
+          res &&
+          typeof res === 'object' &&
+          !Array.isArray(res) &&
+          (res as Record<string, unknown>).expired === true
+        ) {
+          await queryClient.invalidateQueries({ queryKey: ['student', 'practice_session', sessionId] });
+          return false;
+        }
 
         // Stale-response guard: only mark synced & update UI if no newer edit superseded this request
         const currentSeq = latestSeqRef.current.get(question.id);
@@ -333,7 +342,6 @@ export function StudentPracticeSessionPage() {
             sessionId,
             questionId,
             submittedAnswer: entry.answer as unknown as Json,
-            isAnswered: entry.isAnswered,
             isMarkedForReview: entry.isMarkedForReview,
             responseTimeSeconds: 0,
           });
@@ -888,28 +896,14 @@ export function StudentPracticeSessionPage() {
             const bm = bookmarkMap.get(activeQuestion.id);
 
             let evaluationStatus: { isCorrect: boolean | null; marksAwarded: number } | null = null;
-            if (isSubmitted && dbRow?.is_answered) {
-              evaluationStatus = {
+            if ((isSubmitted || reviewItem) && dbRow?.is_answered) {
+              const serverEval = committedEvalMap[activeQuestion.id];
+              evaluationStatus = serverEval ?? {
                 isCorrect: dbRow.is_correct,
                 marksAwarded: dbRow.marks_awarded,
               };
-            } else if (reviewItem && dbRow?.is_answered) {
-              const localEval = evaluateQuestionResponse(
-                {
-                  questionType: activeQuestion.question_type,
-                  marks: activeQuestion.marks,
-                  negativeMarks: activeQuestion.negative_marks,
-                  evaluationMode: activeQuestion.evaluation_mode,
-                  numericalTolerance: activeQuestion.numerical_tolerance,
-                  correctOptionLabels: reviewItem.correct_option_labels,
-                  structuredAnswer: reviewItem.structured_answer,
-                },
-                effectiveValue,
-              );
-              evaluationStatus = {
-                isCorrect: localEval.isCorrect,
-                marksAwarded: localEval.marksAwarded,
-              };
+            } else if (committedEvalMap[activeQuestion.id]) {
+              evaluationStatus = committedEvalMap[activeQuestion.id];
             }
 
             const isRevealed = Boolean(reviewItem && (isSubmitted || session.reveal_policy === 'immediate'));
@@ -969,11 +963,37 @@ export function StudentPracticeSessionPage() {
                 canRevealImmediately={!isSubmitted && session.reveal_policy === 'immediate'}
                 isRevealed={isRevealed}
                 onCheckAnswer={() => {
-                  void flushAnswerToServer(activeQuestion, effectiveValue, isMarked).then(() =>
-                    queryClient.invalidateQueries({
-                      queryKey: ['student', 'practice_session_review', sessionId],
-                    }),
-                  );
+                  const spent =
+                    questionEnteredAtRef.current !== null
+                      ? Math.max(0, Math.round((Date.now() - questionEnteredAtRef.current) / 1000))
+                      : 0;
+                  questionEnteredAtRef.current = Date.now();
+                  void commitPracticeAnswerRpc({
+                    sessionId,
+                    questionId: activeQuestion.id,
+                    submittedAnswer: effectiveValue as unknown as Json,
+                    responseTimeSeconds: spent,
+                  })
+                    .then(async (commitRes) => {
+                      setCommittedEvalMap((prev) => ({
+                        ...prev,
+                        [activeQuestion.id]: {
+                          isCorrect: commitRes.is_correct,
+                          marksAwarded: commitRes.marks_awarded,
+                        },
+                      }));
+                      await queryClient.invalidateQueries({
+                        queryKey: ['student', 'practice_session', sessionId],
+                      });
+                      await queryClient.invalidateQueries({
+                        queryKey: ['student', 'practice_session_review', sessionId],
+                      });
+                    })
+                    .catch((err) => {
+                      setErrorMsg(
+                        err instanceof Error ? err.message : 'Unable to check answer on server.',
+                      );
+                    });
                 }}
                 relatedContext={buildRelatedContext(activeQuestion)}
               />

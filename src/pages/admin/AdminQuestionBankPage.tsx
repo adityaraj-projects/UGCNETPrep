@@ -126,7 +126,7 @@ export function AdminQuestionBankPage() {
 
   const questionsQuery = useQuery({
     queryKey: ['admin', 'question_bank_questions'],
-    queryFn: () => listAdminBankQuestions({ limit: 300 }),
+    queryFn: () => listAdminBankQuestions({ limit: 200 }),
     enabled: isLiveSupabase,
   });
   const banksQuery = useQuery({

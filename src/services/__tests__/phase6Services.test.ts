@@ -31,7 +31,10 @@ describe('Phase 6 Mock Examination Services (mocked Supabase client)', () => {
       error: null,
     });
     const res = await startMockAttemptRpc('mock-1');
-    expect(mockRpc).toHaveBeenCalledWith('start_mock_attempt', { p_mock_test_id: 'mock-1' });
+    expect(mockRpc).toHaveBeenCalledWith('start_mock_attempt', {
+      p_mock_test_id: 'mock-1',
+      p_idempotency_key: expect.any(String),
+    });
     expect(res.attempt.id).toBe('att-1');
 
     mockRpc.mockResolvedValueOnce({
@@ -47,6 +50,28 @@ describe('Phase 6 Mock Examination Services (mocked Supabase client)', () => {
     const { fetchMockAttemptDetail } = await import('../mockAttemptService');
 
     const selectedCols: Record<string, string> = {};
+    mockRpc.mockResolvedValueOnce({
+      data: [
+        {
+          question_id: 'q-1',
+          source_section_id: null,
+          sort_order: 1,
+          snapshot_status: 'COMPLETE_IMMUTABLE_SNAPSHOT',
+          question_type: 'single_correct',
+          stem: 'Immutable snapshot stem',
+          secondary_stem: null,
+          passage_text: null,
+          options_snapshot: [
+            { id: 'opt-1', option_label: 'A', option_text: 'Choice A', sort_order: 1 },
+          ],
+          match_right_labels: null,
+          marks: 2,
+          negative_marks: 0,
+          evaluation_mode: 'all_or_nothing',
+        },
+      ],
+      error: null,
+    });
     mockFrom.mockImplementation((table: string) => {
       if (table === 'test_attempts') {
         return {
@@ -192,10 +217,14 @@ describe('Phase 6 Mock Examination Services (mocked Supabase client)', () => {
 
     const bundle = await fetchMockAttemptDetail('att-1');
     expect(bundle.questions).toHaveLength(1);
-    expect(selectedCols.questions).not.toContain('explanation');
-    expect(selectedCols.questions).not.toContain('verified_answer_key');
-    expect(selectedCols.question_options).not.toContain('is_correct');
-    expect(selectedCols.question_options).not.toContain('match_pair_key');
+    expect(mockRpc).toHaveBeenCalledWith('get_mock_attempt_presentation', {
+      p_attempt_id: 'att-1',
+    });
+    expect(selectedCols.questions ?? '').not.toContain('explanation');
+    expect(selectedCols.questions ?? '').not.toContain('verified_answer_key');
+    expect(selectedCols.questions ?? '').not.toContain('numerical_tolerance');
+    expect(selectedCols.question_options ?? '').not.toContain('is_correct');
+    expect(selectedCols.question_options ?? '').not.toContain('match_pair_key');
     expect(selectedCols.test_answers).toBe(
       'question_id, submitted_answer, is_visited, is_answered, is_marked_for_review, is_correct, marks_awarded',
     );

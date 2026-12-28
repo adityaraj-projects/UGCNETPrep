@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mockFrom = vi.fn();
 const mockRpc = vi.fn();
 const mockStorageFrom = vi.fn();
+const mockFunctionsInvoke = vi.fn();
 
 vi.mock('../../lib/supabase/client', () => ({
   isSupabaseConfigured: true,
@@ -10,11 +11,13 @@ vi.mock('../../lib/supabase/client', () => ({
     from: (...args: unknown[]) => mockFrom(...args),
     rpc: (...args: unknown[]) => mockRpc(...args),
     storage: { from: (...args: unknown[]) => mockStorageFrom(...args) },
+    functions: { invoke: (...args: unknown[]) => mockFunctionsInvoke(...args) },
   },
   requireSupabase: () => ({
     from: (...args: unknown[]) => mockFrom(...args),
     rpc: (...args: unknown[]) => mockRpc(...args),
     storage: { from: (...args: unknown[]) => mockStorageFrom(...args) },
+    functions: { invoke: (...args: unknown[]) => mockFunctionsInvoke(...args) },
   }),
 }));
 
@@ -23,17 +26,19 @@ describe('Phase 4 Supabase services (mocked client)', () => {
     vi.clearAllMocks();
   });
 
-  it('uploads materials to private bucket and generates signed URLs', async () => {
+  it('uploads materials to private bucket and generates signed URLs via Edge Function', async () => {
     const { uploadMaterialFileToStorage, createSignedMaterialUrl } = await import(
       '../materialService'
     );
 
+    const mockDirectSignedUrl = vi.fn();
     mockStorageFrom.mockReturnValue({
       upload: vi.fn().mockResolvedValue({ error: null }),
-      createSignedUrl: vi.fn().mockResolvedValue({
-        data: { signedUrl: 'https://supabase.local/storage/v1/object/sign/study-materials/test.pdf?token=abc' },
-        error: null,
-      }),
+      createSignedUrl: mockDirectSignedUrl,
+    });
+    mockFunctionsInvoke.mockResolvedValue({
+      data: { signedUrl: 'https://supabase.local/storage/v1/object/sign/study-materials/test.pdf?token=abc' },
+      error: null,
     });
 
     const file = new File(['pdf-bytes'], 'research-notes.pdf', { type: 'application/pdf' });
@@ -41,8 +46,12 @@ describe('Phase 4 Supabase services (mocked client)', () => {
     expect(uploaded.storagePath).toContain('papers/paper-1/');
     expect(uploaded.fileType).toBe('pdf');
 
-    const signed = await createSignedMaterialUrl(uploaded.storagePath, 300);
+    const signed = await createSignedMaterialUrl('mat-1', 300);
     expect(signed).toContain('token=');
+    expect(mockFunctionsInvoke).toHaveBeenCalledWith('issue-material-signed-url', {
+      body: { materialId: 'mat-1', expiresIn: 300 },
+    });
+    expect(mockDirectSignedUrl).not.toHaveBeenCalled();
   });
 
   it('persists material reading progress and bookmarks scoped by user_id', async () => {
@@ -143,6 +152,7 @@ describe('Phase 4 Supabase services (mocked client)', () => {
     expect(selectCalls.some((c) => c.includes('is_correct'))).toBe(false);
     expect(selectCalls.some((c) => c.includes('verified_answer_key'))).toBe(false);
     expect(selectCalls.some((c) => c.includes('explanation'))).toBe(false);
+    expect(selectCalls.some((c) => c.includes('numerical_tolerance'))).toBe(false);
 
     mockRpc.mockResolvedValueOnce({
       data: {
@@ -162,7 +172,13 @@ describe('Phase 4 Supabase services (mocked client)', () => {
       submittedAnswer: { selected_labels: ['A'] },
     });
     expect(graded.is_correct).toBe(true);
-    expect(mockRpc).toHaveBeenCalledWith('submit_pyq_attempt', expect.any(Object));
+    expect(mockRpc).toHaveBeenCalledWith(
+      'submit_pyq_attempt',
+      expect.objectContaining({
+        p_question_id: 'q1',
+        p_idempotency_key: expect.any(String),
+      }),
+    );
 
     mockRpc.mockResolvedValueOnce({
       data: null,

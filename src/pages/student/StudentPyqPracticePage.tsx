@@ -427,27 +427,59 @@ export function StudentPyqPracticePage() {
                         </div>
                       ) : qType === 'match_following' ? (
                         <div className="space-y-2">
-                          {record.options.map((opt) => (
-                            <div key={opt.id} className="flex items-center gap-3 text-sm">
-                              <span className="min-w-[140px]">
-                                <strong>{opt.option_label}.</strong> {opt.option_text}
-                              </span>
-                              <Input
-                                placeholder="Match key (e.g. 2)"
-                                value={matchPairsInput[qId]?.[opt.option_label] ?? ''}
-                                onChange={(e) =>
-                                  setMatchPairsInput((prev) => ({
-                                    ...prev,
-                                    [qId]: {
-                                      ...(prev[qId] ?? {}),
-                                      [opt.option_label]: e.target.value,
-                                    },
-                                  }))
-                                }
-                                className="h-8 w-32 text-xs"
-                              />
-                            </div>
-                          ))}
+                          {record.options.map((opt) => {
+                            const rightLabels = record.question.match_right_labels ?? [];
+                            return (
+                              <div key={opt.id} className="flex flex-wrap items-center gap-3 text-sm">
+                                <span className="min-w-[140px]">
+                                  <strong>{opt.option_label}.</strong> {opt.option_text}
+                                </span>
+                                {rightLabels.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {rightLabels.map((rl) => (
+                                      <Button
+                                        key={rl}
+                                        type="button"
+                                        size="sm"
+                                        variant={
+                                          (matchPairsInput[qId]?.[opt.option_label] ?? '').trim().toLowerCase() ===
+                                          rl.trim().toLowerCase()
+                                            ? 'default'
+                                            : 'outline'
+                                        }
+                                        onClick={() =>
+                                          setMatchPairsInput((prev) => ({
+                                            ...prev,
+                                            [qId]: {
+                                              ...(prev[qId] ?? {}),
+                                              [opt.option_label]: rl,
+                                            },
+                                          }))
+                                        }
+                                        className="h-7 px-2 font-mono text-xs"
+                                      >
+                                        {rl}
+                                      </Button>
+                                    ))}
+                                  </div>
+                                )}
+                                <Input
+                                  placeholder="Match key (e.g. I)"
+                                  value={matchPairsInput[qId]?.[opt.option_label] ?? ''}
+                                  onChange={(e) =>
+                                    setMatchPairsInput((prev) => ({
+                                      ...prev,
+                                      [qId]: {
+                                        ...(prev[qId] ?? {}),
+                                        [opt.option_label]: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  className="h-8 w-32 text-xs"
+                                />
+                              </div>
+                            );
+                          })}
                         </div>
                       ) : (
                         <div className="space-y-2">
