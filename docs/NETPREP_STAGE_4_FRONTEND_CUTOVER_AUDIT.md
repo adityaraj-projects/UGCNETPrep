@@ -1,0 +1,49 @@
+# NETPrep — Offline Stage 2-to-Stage 4 Frontend Cutover & Loophole Audit
+
+**Document Revision:** Revision 1 *(Read-Only Source Audit of `src/` vs. Stage 2 Offline Security Designs)*  
+**Document Status:** **`OFFLINE READ-ONLY AUDIT — ZERO `src/` EDITS / ZERO SQL EXECUTED / NOT AUTHORIZED FOR IMPLEMENTATION`**  
+**Scope:** Identifies every concrete breaking change and residual loophole in existing [`src/`](../src/) TypeScript services/libs that MUST cut over atomically alongside future Stage 4 Migration `0019+` and Edge Functions so zero security bypasses or runtime breakages occur.
+
+> [!CAUTION]
+> **STRICT GOVERNANCE BOUNDARY:**
+> - **Read-Only Audit Only:** Zero files in `src/`, `supabase/migrations/`, or any frozen Stage 2 baseline were modified.
+> - **Active Holds Preserved:** `OD-S1-T1 = HOLD`, `Gate 08 = FAIL_STOP`, `PROP-OWN-01 Candidate B` & `PROP-WRK-01 Path A` = conditional pending Stage 3/Staging proof, `PROP-RET-01 Policy B = NOT OWNER-APPROVED`, `Stage 2 Freeze = BLOCKED`, `Stage 3 = BLOCKED`, `Migration 0019+ = NOT AUTHORIZED`.
+
+---
+
+## 1. Confirmed Frontend Cutover & Loophole Matrix (`src/services/*.ts` & `src/lib/`)
+
+Every finding below was directly observed via read-only scan of [`src/`](../src/):
+
+| Priority | Observed File & Line(s) | Current Legacy Behavior | Stage 2 Security Conflict / Loophole | Mandatory Stage 4 Cutover Requirement *(Do Not Execute Yet)* |
+|---|---|---|---|---|
+| **P0 (Critical Secret Leak / Broken Query)** | [`questionBankService.ts`](../src/services/questionBankService.ts#L77), [`pyqService.ts`](../src/services/pyqService.ts#L180) *(+ direct writes at `QB:149,182,206,241,269,274,287,358,364`, `PYQ:252,288,303,318,345,367,379,384,397,412`)* | Direct `client.from('question_answer_keys').select('*')` and direct `.insert/.update/.delete/.upsert` across `questions`, `question_options`, `previous_year_questions`, and `question_answer_keys`; plus legacy `bulk_import_bank_questions` RPC at [`questionBankService.ts:382`](../src/services/questionBankService.ts#L382). | `V1-SEC-02` revokes direct DML on question-tree tables, revokes `SELECT` on `question_answer_keys` for `authenticated`, and drops the legacy 8-arg `bulk_import_bank_questions` overload (`RESTRICT`). Also violates approved `PROP-LIM-01` (`p_limit <= 200`) if unpaginated. | Cut over 100% of Question Bank, PYQ Admin, and Mock Builder to **`admin_list_questions_with_keys(p_limit <= 200)`**, **`admin_save_question_bundle()`**, **`admin_set_question_status()`**, **`admin_archive_question()`**, and hardened **`bulk_import_bank_questions()` / `bulk_import_pyq_questions()`** with mandatory UI pagination (`PROP-LIM-01`). |
+| **P0 (Tolerance Exposure / Client Grading)** | [`practiceSessionService.ts`](../src/services/practiceSessionService.ts#L39), [`practiceSessionService.ts:72`](../src/services/practiceSessionService.ts#L72), [`mockAttemptService.ts:29`](../src/services/mockAttemptService.ts#L29), [`mockAttemptService.ts:68`](../src/services/mockAttemptService.ts#L68), [`questionEvaluation.ts:63`](../src/lib/questionEvaluation.ts#L63) | Selects `numerical_tolerance` directly from `questions`; `practiceSessionService.ts` directly inserts `practice_sessions` (`L123`) and `practice_session_questions` (`L147`); `questionEvaluation.ts` contains client `evaluateQuestionResponse()`. | `V1-SEC-01` revokes `SELECT` on `questions.numerical_tolerance` (`42501` if requested in PostgREST select!), revokes direct `practice_sessions` / `practice_session_questions` inserts, and enforces immutable snapshots + server-only grading. | Remove `numerical_tolerance` from ALL student `SELECT` lists; cut over session creation to **`create_practice_session()`**, presentation reads to **`get_practice_session_presentation()` / `get_mock_attempt_presentation()`**, and retire client `evaluateQuestionResponse()` grading dependency. |
+| **P0 (Direct Storage Signing Bypass)** | [`materialService.ts:134`](../src/services/materialService.ts#L134) | Browser calls `storage.createSignedUrl(storagePath, expiresInSeconds)` directly under student RLS policy. | `V1-SEC-03` (`CRIT-03`) drops `study_materials_storage_student_published_read` on `storage.objects` (`PROP-STG-01` `STG-G01`/`G02` verifies `403` in browser). | Cut over student signed URL requests exclusively to **`issue-material-signed-url` Edge Function** (`expiresIn <= 300s`, server JWT + active profile + published check); remove direct client `createSignedUrl()` for students. |
+| **P1 (Direct Mock Authoring & Playback Reads)** | [`mockTestService.ts`](../src/services/mockTestService.ts#L110), [`mockAttemptService.ts:129-164`](../src/services/mockAttemptService.ts#L129) | Direct `.insert/.update/.delete` on `mock_tests`, `mock_test_sections`, `mock_test_questions` (`110,151,196,206,244,250,260,299`); live attempt playback reads base `mock_*`/`questions`/`question_options` tables directly instead of snapshots. | `V1-SEC-03` revokes direct DML on mock authoring tables (`42501`), enforces mock publication lock (`0` attempts), and requires immutable snapshot presentation/review RPCs (`V1-SEC-01`/`03`). | Cut over Mock Builder mutations to controlled `admin_save_mock_*` / `admin_set_mock_status` RPCs (keep `clone_mock_test` at `L215`), and route attempt playback/review strictly through immutable snapshot RPCs. |
+| **P1 (`admin_activity_logs` Closed Vocabulary)** | [`adminService.ts:15`](../src/services/adminService.ts#L15) | Inserts `{ actor_id, actor_role, action, entity_type, entity_id, summary }` directly from admin UI with free-text `summary` strings and no flat closed `metadata.action_code`. | `PROP-RET-01` `Sec 6.1` / `6.1A` triggers fail closed (`NP400_AUDIT_ACTION_FORBIDDEN`) on arbitrary/free-text `action` or `summary` strings (`CR-RET-04 / 11`). | Update `logAdminActivity()` in Stage 4 to emit ONLY closed `entity_type`, `action`, `summary`, and flat `metadata` enum tokens matching [`NETPREP_STAGE_2_PROP_RET_01_DESIGN.md`](NETPREP_STAGE_2_PROP_RET_01_DESIGN.md) `Sec 6.1A`. |
+| **P2 (`ON DELETE RESTRICT` & Soft Archival)** | [`examService.ts`](../src/services/examService.ts#L119), [`syllabusService.ts`](../src/services/syllabusService.ts#L60), [`materialService.ts:88`](../src/services/materialService.ts#L88), [`notificationService.ts:99`](../src/services/notificationService.ts#L99), [`youtubeLearningService.ts:79`](../src/services/youtubeLearningService.ts#L79) | Admin UI exposes direct `.delete()` calls on academic/curriculum tables. | `V1-SEC-02` + `PROP-RET-01` `[5A]` enforce `ON DELETE RESTRICT` (`23503`) whenever referenced child questions/attempts exist, AND `actor_id -> profiles(id) RESTRICT`. | Surface friendly `23503` conflict guidance in Admin UI recommending **Archive (`status = 'archived'`)** instead of destructive delete (`0` `CASCADE`). |
+| **OK (`updateOwnProfile` Compatible Baseline)** | [`profileService.ts:52-70`](../src/services/profileService.ts#L52) | Updates ONLY `{ full_name, target_cycle, paper2_subject_id, paper2_subject_name }`. | Matches `V1-SEC-03` 5-column `profiles_update_own` whitelist cleanly (`SEC03-PROF-01..06`). *(Note: `ROLE_PRIORITY` lists `manager`/`content_editor` UI enum labels alongside `super_admin`/`admin`/`student`.)* | Preserve strict self-service column whitelist; verify `trg_00` + `trg_01` + `trg_02` allow these 4 columns cleanly in Stage 3. |
+
+---
+
+## 2. Live Database & Operational Security Loopholes Already Open (Stage 1 Residue)
+
+1. **Expired-but-Undropped Inspector Role (`rafoyxeodoawqbdhfdgb`):**
+   - `netprep_stage1_inspector` passed `VALID UNTIL` (`2026-12-27 10:42:25+00`), blocking new logins, **but the role, SCRAM verifier, and `supabase_migrations` ACL grants remain in live Postgres metadata** until `SQL-T1` Revision 8 (`SHA-256: 4F067253...C8E9C`) executes under explicit `OD-S1-T1` owner authorization.
+2. **Incomplete Stage 1 Gates (`Gate 06 / 07 / 08`):**
+   - **`S1-GATE-06`:** Live `supabase_migrations.schema_migrations` vs `0001`–`0018` parity remains unverified.
+   - **`S1-GATE-07`:** Full `public` `pg_get_functiondef()`, `pg_event_trigger` binding for `public.rls_auto_enable()` (`S2-REM-02`), existence + ACLs of the `13` restricted Phase 4–6 RPCs (`D-G8-04`), and `pg_class.relowner`/`relforcerowsecurity` remain uncaptured.
+   - **`S1-GATE-08`:** Remains `FAIL_STOP` (`assign_user_role` `PUBLIC EXECUTE`, `rls_auto_enable()` provenance, `S2-REM-03..04` platform/extension classification).
+3. **Missing Backend Execution Surface:**
+   - `supabase/functions/` does **not** exist yet (`False`) — none of `auth-sync-worker`, `initial-sync-reconciler`, `issue-material-signed-url`, or conditional Policy B erasure endpoints exist yet.
+
+---
+
+## 3. Recommended Zero-Loophole Execution Order (Strictly Gated)
+
+1. **Complete Remaining Offline Reviews (After ChatGPT Upload Reset):** Independent review of [`NETPREP_STAGE_2_PROP_WRK_01_DESIGN.md`](NETPREP_STAGE_2_PROP_WRK_01_DESIGN.md) Revision 4 + [`NETPREP_STAGE_2_PROP_STG_01_DESIGN.md`](NETPREP_STAGE_2_PROP_STG_01_DESIGN.md) Revision 1.
+2. **Close Stage 1 Governance Decisions (`OD-S1-T1` + `Gate 06/07/08`):** Authorize & execute frozen `SQL-T1` Rev 8 teardown (and capture `Gate 06/07` read-only baseline + `rls_auto_enable()` provenance).
+3. **Stage 2 Design Freeze Sign-Off:** Formal owner freeze across `PROP-OWN-01`, `PROP-SP-01`, `PROP-LIM-01`, `PROP-WRK-01`, `PROP-STG-01`, and `PROP-RET-01` decision (`Policy B` vs `Policy A`).
+4. **Stage 4 Implementation + Coordinated Frontend Cutover:** Author Migration `0019+`, Edge Functions (`supabase/functions/`), AND apply **all P0–P2 cutovers in Section 1 simultaneously** so `src/` never breaks or bypasses Stage 2 locks.
+5. **Stage 3 & Live Staging Gate Pass (`STG-G01..08` + `WRK-PATHA-01..06` + `RET-POLB-01..13`):** Achieve `100%` green empirical Staging evidence before touching Production or publishing real content.
