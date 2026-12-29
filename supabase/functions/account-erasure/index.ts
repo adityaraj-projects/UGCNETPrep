@@ -14,6 +14,30 @@ import {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function isConfirmedGoTrueUserNotFound(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const rec = err as { status?: unknown; code?: unknown };
+  return rec.status === 404 || rec.code === 'user_not_found';
+}
+
+async function verifyGoTrueUserAbsent(
+  adminClient: ReturnType<typeof createAdminWorkerClient>,
+  targetUid: string,
+): Promise<{ confirmedAbsent: boolean; errorCode: string }> {
+  try {
+    const { data, error } = await adminClient.auth.admin.getUserById(targetUid);
+    if (!error && data?.user) {
+      return { confirmedAbsent: false, errorCode: 'GOTRUE_USER_STILL_EXISTS' };
+    }
+    if (isConfirmedGoTrueUserNotFound(error) && !data?.user) {
+      return { confirmedAbsent: true, errorCode: '' };
+    }
+    return { confirmedAbsent: false, errorCode: 'GOTRUE_LOOKUP_RETRYABLE' };
+  } catch {
+    return { confirmedAbsent: false, errorCode: 'GOTRUE_LOOKUP_EXCEPTION' };
+  }
+}
+
 function toUtcIsoStamp(dateInput: string | Date): string {
   const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
   const pad = (n: number, len = 2) => String(n).padStart(len, '0');
@@ -165,16 +189,51 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return reply({ error: status === 409 ? 'NP409_STALE_OR_EXPIRED_CLAIM' : 'PHASE2_PURGE_FAILED' }, status);
     }
 
-    // Phase 3: Delete GoTrue auth user cleanly
-    const { error: delErr } = await adminClient.auth.admin.deleteUser(targetUid);
+    // Phase 3: Delete GoTrue auth user cleanly (with explicit 404-verified recovery on retry)
+    let deletedConfirmed = false;
+    let authErrorCode: string | null = null;
+    let delErr: unknown = null;
+
+    try {
+      const res = await adminClient.auth.admin.deleteUser(targetUid);
+      delErr = res.error ?? null;
+    } catch (err) {
+      delErr = err;
+    }
+
+    if (!delErr) {
+      deletedConfirmed = true;
+    } else {
+      const delStatus = typeof delErr === 'object' && delErr !== null ? (delErr as { status?: unknown }).status : undefined;
+      if (isConfirmedGoTrueUserNotFound(delErr)) {
+        // Confirm absence with getUserById before treating an already-deleted user as finalized (B2-F01)
+        const verification = await verifyGoTrueUserAbsent(adminClient, targetUid);
+        deletedConfirmed = verification.confirmedAbsent;
+        authErrorCode = verification.confirmedAbsent ? null : verification.errorCode;
+      } else if (delStatus !== 401 && delStatus !== 403) {
+        // Reconcile only if GoTrue explicitly confirms 404/user_not_found; arbitrary/5xx errors stay retryable
+        const verification = await verifyGoTrueUserAbsent(adminClient, targetUid);
+        deletedConfirmed = verification.confirmedAbsent;
+        authErrorCode = verification.confirmedAbsent ? null : 'GOTRUE_5XX';
+      } else {
+        authErrorCode = 'GOTRUE_AUTH_CONFIG';
+      }
+    }
+
     const { data: fin, error: finErr } = await adminClient.rpc('system_finalize_auth_deleted', {
       p_erasure_log_id: logId,
       p_worker_claim_token: workerClaim,
-      p_deleted: !delErr,
-      p_error_code: delErr ? 'GOTRUE_5XX' : null,
+      p_deleted: deletedConfirmed,
+      p_error_code: authErrorCode,
     });
     if (finErr) return reply({ error: 'NP409_STALE_OR_EXPIRED_CLAIM' }, 409);
-    if (delErr) return reply({ error: 'GOTRUE_DELETE_RETRYABLE', state: fin }, 503);
+    if (!deletedConfirmed) {
+      console.warn(
+        'erasure_phase3_retryable',
+        redactLogMeta({ erasureLogId: logId, authErrorCode }),
+      );
+      return reply({ error: 'GOTRUE_DELETE_RETRYABLE', state: fin }, 503);
+    }
 
     return reply({ completed: true, erasure_log_id: logId, erasure_state: 'auth_deleted' });
   }

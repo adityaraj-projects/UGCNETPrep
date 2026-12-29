@@ -80,7 +80,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return reply({ error: 'ACCOUNT_INACTIVE' }, 403);
   }
 
-  // Verify study material exists, is published, visible, downloadable, and has safe storage_path
+  // Verify study material exists, is published, visible, downloadable, and has safe storage_path.
+  // Design note (B2-F04): Per migrations 0010_phase4_materials_youtube_pyq.sql and
+  // 0011_phase4_rls_storage_rpc.sql (study_materials_published_read), study_materials has no
+  // paid tier, course enrollment, or per-user ownership ACL; visibility IN ('public', 'authenticated')
+  // intentionally grants download entitlement to every active, synced authenticated user while
+  // blocking 'admin_only' and non-published items fail-closed.
   const { data: material, error: matErr } = await adminClient
     .from('study_materials')
     .select('id, status, visibility, is_downloadable, storage_path')
@@ -99,7 +104,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     typeof storagePath !== 'string' ||
     storagePath.trim().length === 0 ||
     storagePath.startsWith('/') ||
-    storagePath.includes('..')
+    storagePath.includes('..') ||
+    storagePath.includes('\\') ||
+    storagePath.includes('://')
   ) {
     return reply({ error: 'MATERIAL_NOT_AVAILABLE' }, 403);
   }

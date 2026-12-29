@@ -48,7 +48,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
   });
 
   if (recErr) {
-    return jsonResponse({ error: recErr.message }, 409);
+    console.error(
+      'reconciler_rpc_failed',
+      redactLogMeta({ targetUserId: parsed.targetUserId, code: recErr.code, message: recErr.message }),
+    );
+    if (recErr.code === '42501') {
+      return jsonResponse({ error: 'RECONCILE_FORBIDDEN' }, 403);
+    }
+    if (recErr.code === 'NP400') {
+      return jsonResponse({ error: 'INVALID_RECONCILE_REQUEST' }, 400);
+    }
+    return jsonResponse({ error: 'RECONCILE_CONFLICT' }, 409);
   }
 
   return jsonResponse({ reconciled });

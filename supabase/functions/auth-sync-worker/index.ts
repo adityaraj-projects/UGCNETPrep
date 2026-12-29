@@ -31,7 +31,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const rows = Array.isArray(claimed) ? claimed : [];
-  const results: Array<{ outbox_id: string; outcome: string }> = [];
+  const results: Array<{
+    outbox_id: string;
+    outcome: string;
+    applied: boolean;
+    stale?: boolean;
+    superseded?: boolean;
+    confirm_error?: string;
+  }> = [];
+  let confirmFailures = 0;
 
   for (const row of rows as Array<{
     outbox_id: string;
@@ -68,7 +76,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       errorSummary = (err instanceof Error ? err.message : 'unexpected_error').slice(0, 180);
     }
 
-    await adminClient.rpc('system_confirm_account_auth_sync', {
+    const { data: confirmData, error: confirmErr } = await adminClient.rpc('system_confirm_account_auth_sync', {
       p_outbox_id: row.outbox_id,
       p_worker_claim_token: workerClaimToken,
       p_fencing_epoch: row.lock_fencing_epoch,
@@ -76,8 +84,57 @@ Deno.serve(async (req: Request): Promise<Response> => {
       p_error_summary: errorSummary,
     });
 
-    results.push({ outbox_id: row.outbox_id, outcome });
+    if (confirmErr) {
+      confirmFailures += 1;
+      console.error(
+        'auth_sync_confirm_rpc_failed',
+        redactLogMeta({ outboxId: row.outbox_id, outcome, message: confirmErr.message }),
+      );
+      results.push({
+        outbox_id: row.outbox_id,
+        outcome,
+        applied: false,
+        confirm_error: 'CONFIRM_RPC_FAILED',
+      });
+      continue;
+    }
+
+    const payload = (confirmData && typeof confirmData === 'object' ? confirmData : null) as {
+      applied?: boolean;
+      stale?: boolean;
+      superseded_version?: boolean;
+    } | null;
+
+    if (payload?.applied === true) {
+      results.push({ outbox_id: row.outbox_id, outcome, applied: true });
+    } else if (payload?.stale === true) {
+      console.warn('auth_sync_confirm_stale_ignored', redactLogMeta({ outboxId: row.outbox_id }));
+      results.push({ outbox_id: row.outbox_id, outcome, applied: false, stale: true });
+    } else if (payload?.superseded_version === true) {
+      results.push({ outbox_id: row.outbox_id, outcome, applied: false, superseded: true });
+    } else {
+      confirmFailures += 1;
+      console.error('auth_sync_confirm_unexpected_payload', redactLogMeta({ outboxId: row.outbox_id }));
+      results.push({
+        outbox_id: row.outbox_id,
+        outcome,
+        applied: false,
+        confirm_error: 'UNEXPECTED_CONFIRM_RESPONSE',
+      });
+    }
   }
 
-  return jsonResponse({ processed: results.length, results });
+  const processedCount = results.filter((item) => item.applied).length;
+  const staleCount = results.filter((item) => item.stale).length;
+
+  return jsonResponse(
+    {
+      processed: processedCount,
+      attempted: results.length,
+      stale: staleCount,
+      failed: confirmFailures,
+      results,
+    },
+    confirmFailures > 0 ? 500 : 200,
+  );
 });
