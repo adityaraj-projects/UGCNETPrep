@@ -1,8 +1,8 @@
 -- ============================================================================
 -- MIGRATION 0019: STAGE 4 PREFLIGHT, RESTRICTED DEFINER ROLE (PROP-OWN-01),
 --                 S2-REM-01 RBAC, PROP-WRK-01 WORKER AUTH & PROFILE LOCKDOWN
--- Target Branch: feat/stage4-security-hardening (DRAFT IMPLEMENTATION)
--- Governance: MUST pass isolated Staging (STG-G01..08) BEFORE Production.
+-- Target Branch: feat/stage4-security-hardening (OFFLINE DRAFT — NOT AUTHORIZED FOR EXECUTION)
+-- Governance: PROP-OWN-01 Candidate B & PROP-WRK-01 Path A conditional on Staging proof (STG-G01..08).
 -- ============================================================================
 
 -- 1. FAIL-CLOSED PREFLIGHT CHECKS (PROP-SP-01 + CR-RET-10A + S2-REM-01)
@@ -77,11 +77,52 @@ BEGIN
 END;
 $$;
 
--- 2. CONDITIONAL CANDIDATE B DEFINER OWNER ROLE (PROP-OWN-01)
+-- 2. CONDITIONAL CANDIDATE B DEFINER OWNER ROLE (PROP-OWN-01) — FAIL-CLOSED EXISTING-ROLE VERIFICATION
 DO $$
+DECLARE
+  v_role             RECORD;
+  v_held_memberships INTEGER := 0;
+  v_bad_grantees     INTEGER := 0;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'netprep_definer_owner') THEN
-    CREATE ROLE netprep_definer_owner NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+    CREATE ROLE netprep_definer_owner NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+  END IF;
+
+  SELECT oid, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin, rolreplication, rolbypassrls
+  INTO STRICT v_role
+  FROM pg_catalog.pg_roles
+  WHERE rolname = 'netprep_definer_owner';
+
+  IF v_role.rolsuper IS DISTINCT FROM FALSE
+     OR v_role.rolinherit IS DISTINCT FROM FALSE
+     OR v_role.rolcreaterole IS DISTINCT FROM FALSE
+     OR v_role.rolcreatedb IS DISTINCT FROM FALSE
+     OR v_role.rolcanlogin IS DISTINCT FROM FALSE
+     OR v_role.rolreplication IS DISTINCT FROM FALSE
+     OR v_role.rolbypassrls IS DISTINCT FROM FALSE THEN
+    RAISE EXCEPTION 'PREFLIGHT_FAIL_PROP_OWN_01: existing role netprep_definer_owner drifted (super=%, inherit=%, createrole=%, createdb=%, login=%, repl=%, bypassrls=%)',
+      v_role.rolsuper, v_role.rolinherit, v_role.rolcreaterole, v_role.rolcreatedb,
+      v_role.rolcanlogin, v_role.rolreplication, v_role.rolbypassrls
+      USING ERRCODE = '23514';
+  END IF;
+
+  SELECT COUNT(*) INTO v_held_memberships
+  FROM pg_catalog.pg_auth_members am
+  WHERE am.member = v_role.oid;
+  IF v_held_memberships <> 0 THEN
+    RAISE EXCEPTION 'PREFLIGHT_FAIL_PROP_OWN_01: netprep_definer_owner must hold 0 role memberships (found %)', v_held_memberships
+      USING ERRCODE = '23514';
+  END IF;
+
+  SELECT COUNT(*) INTO v_bad_grantees
+  FROM pg_catalog.pg_auth_members am
+  JOIN pg_catalog.pg_roles mr ON mr.oid = am.member
+  WHERE am.roleid = v_role.oid
+    AND mr.rolsuper IS DISTINCT FROM TRUE
+    AND mr.rolname NOT IN ('postgres', 'supabase_admin');
+  IF v_bad_grantees <> 0 THEN
+    RAISE EXCEPTION 'PREFLIGHT_FAIL_PROP_OWN_01: untrusted non-superuser member(s) granted netprep_definer_owner (found %)', v_bad_grantees
+      USING ERRCODE = '23514';
   END IF;
 END;
 $$;

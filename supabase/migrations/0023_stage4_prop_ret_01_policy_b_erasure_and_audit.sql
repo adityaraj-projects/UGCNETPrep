@@ -1,8 +1,9 @@
 -- ============================================================================
 -- MIGRATION 0023: STAGE 4 PROP-RET-01 POLICY B TARGET (AUDITED PRE-PROFILE
 --                 FULL PURGE, AUDIT BRIDGE Sec 6.1A, TIER 0 TRIGGERS & RECEIPTS)
--- Target Branch: feat/stage4-security-hardening (CONDITIONAL ON STG-G08/RET-POLB-01..13)
--- Governance: MUST pass isolated Staging (STG-G01..08 + RET-POLB-01..13) BEFORE Production.
+-- Target Branch: feat/stage4-security-hardening (OFFLINE DRAFT — NOT AUTHORIZED FOR EXECUTION)
+-- Governance: Policy B implementation conditional on Staging proof (STG-G08 / RET-POLB-01..13)
+--             and formal Stage 3 / Production owner authorization.
 -- ============================================================================
 
 -- 1. ADD MISSING FKS TO SUPPORTING TABLES & HARDEN ALL USER/ACTOR FKS TO RESTRICT

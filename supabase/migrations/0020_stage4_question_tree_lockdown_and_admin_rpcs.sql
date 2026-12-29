@@ -1,8 +1,8 @@
 -- ============================================================================
 -- MIGRATION 0020: STAGE 4 QUESTION-TREE LOCKDOWN, BOUNDED PAGINATION (PROP-LIM-01=200)
 --                 & ATOMIC ADMIN QUESTION / IMPORTER RPCS (V1-SEC-02)
--- Target Branch: feat/stage4-security-hardening (DRAFT IMPLEMENTATION)
--- Governance: MUST pass isolated Staging BEFORE Production.
+-- Target Branch: feat/stage4-security-hardening (OFFLINE DRAFT — NOT AUTHORIZED FOR EXECUTION)
+-- Governance: MUST pass isolated Staging BEFORE Production authorization.
 -- ============================================================================
 -- STEP 2: V1-SEC-02 — Explicit Column Revokes (HIGH-02), Bijection Check (HIGH-01)
 --         & Bounded Server-Authoritative Batch Importers (HIGH-03)
@@ -100,7 +100,7 @@ CREATE POLICY "pyq_published_read" ON public.previous_year_questions FOR SELECT 
 DROP FUNCTION IF EXISTS public.bulk_import_bank_questions(UUID, TEXT, TEXT, INTEGER, JSONB, INTEGER, INTEGER, JSONB) RESTRICT;
 
 -- ============================================================================
--- 2.3A admin_list_questions_with_keys(...) — TEMPLATE PENDING PROP-LIM-01 (CR-03)
+-- 2.3A admin_list_questions_with_keys(...) — PROP-LIM-01 Hard Cap = 200 / RPC Call
 -- ============================================================================
 CREATE OR REPLACE FUNCTION public.admin_list_questions_with_keys(
   p_source_type TEXT DEFAULT NULL,
@@ -114,7 +114,7 @@ RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_cata
 AS $$
 DECLARE
   v_actor_id UUID := auth.uid();
-  v_max_limit CONSTANT INTEGER := 200; -- NON-EXECUTABLE UNTIL OWNER DECIDES 200 vs 500!
+  v_max_limit CONSTANT INTEGER := 200; -- PROP-LIM-01 Owner Decision (max 200/call; Staging/Prod execution pending)
   v_safe_offset INTEGER := GREATEST(COALESCE(p_offset, 0), 0);
   v_rows JSONB;
 BEGIN
