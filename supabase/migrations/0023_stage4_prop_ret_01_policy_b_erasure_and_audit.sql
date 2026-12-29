@@ -797,6 +797,31 @@ BEGIN
        OR v_log.request_binding_hmac_sha256 IS DISTINCT FROM p_request_binding_hmac_sha256 THEN
       RAISE EXCEPTION 'NP409_ERASURE_BINDING_MISMATCH' USING ERRCODE = 'NP409';
     END IF;
+    IF v_log.erasure_state = 'auth_deleted' THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'erasure_log_id', v_log.id, 'erasure_state', v_log.erasure_state,
+        'pending_auth_user_id', NULL, 'initiated_at', v_log.initiated_at
+      );
+    END IF;
+    IF v_log.worker_claim_token IS NOT NULL
+       AND v_log.worker_claim_token IS DISTINCT FROM p_worker_claim_token
+       AND v_log.lease_expires_at >= v_now THEN
+      RAISE EXCEPTION 'NP409_ERASURE_LEASE_ACTIVE' USING ERRCODE = 'NP409';
+    END IF;
+
+    UPDATE public.account_auth_sync_locks
+    SET lock_owner_token = p_worker_claim_token,
+        lock_fencing_epoch = lock_fencing_epoch + 1,
+        lease_expires_at = v_now + interval '60 seconds',
+        updated_at = v_now
+    WHERE target_user_id = v_log.pending_auth_user_id;
+
+    UPDATE public.account_erasure_audit_log
+    SET worker_claim_token = p_worker_claim_token,
+        lease_expires_at = v_now + interval '60 seconds'
+    WHERE id = v_log.id
+    RETURNING * INTO v_log;
+
     RETURN pg_catalog.jsonb_build_object(
       'erasure_log_id', v_log.id, 'erasure_state', v_log.erasure_state,
       'pending_auth_user_id', v_log.pending_auth_user_id, 'initiated_at', v_log.initiated_at
@@ -810,7 +835,7 @@ BEGIN
   SELECT * INTO v_prof FROM public.profiles WHERE id = p_target_user_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Profile not found for erasure' USING ERRCODE = 'NP400'; END IF;
 
-  -- Pure-Student Check (non-student roles & privileged actor references strictly rejected 42501)
+  -- Pure-Student Check (non-student roles & ALL privileged/creator RESTRICT actor references rejected 42501)
   SELECT EXISTS (
     SELECT 1 FROM public.user_roles WHERE user_id = p_target_user_id AND role IS DISTINCT FROM 'student'::public.app_role
   ) INTO v_has_non_student;
@@ -818,11 +843,30 @@ BEGIN
 
   SELECT (
     EXISTS (SELECT 1 FROM public.user_roles WHERE assigned_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.exam_cycles WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.exam_information WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.exam_notifications WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.eligibility_criteria WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.official_sources WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.exam_subjects WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.papers WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.syllabus_units WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.syllabus_topics WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.syllabus_subtopics WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.exam_patterns WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.material_categories WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.study_materials WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.youtube_resources WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.question_banks WHERE created_by = p_target_user_id)
     OR EXISTS (SELECT 1 FROM public.questions WHERE created_by = p_target_user_id)
-    OR EXISTS (SELECT 1 FROM public.mock_tests WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.mock_tests WHERE created_by = p_target_user_id OR owner_id = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.notifications WHERE created_by = p_target_user_id)
     OR EXISTS (SELECT 1 FROM public.admin_activity_logs WHERE actor_id = p_target_user_id)
     OR EXISTS (SELECT 1 FROM public.content_approval_logs WHERE reviewer_id = p_target_user_id)
     OR EXISTS (SELECT 1 FROM public.question_import_jobs WHERE actor_id = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.admin_rpc_idempotency WHERE actor_id = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.account_auth_outbox WHERE created_by = p_target_user_id)
+    OR EXISTS (SELECT 1 FROM public.profile_maintenance_auth_log WHERE actor_id = p_target_user_id)
   ) INTO v_has_actor_refs;
   IF v_has_actor_refs THEN RAISE EXCEPTION 'Forbidden: privileged actor references present' USING ERRCODE = '42501'; END IF;
 
@@ -868,19 +912,32 @@ REVOKE ALL ON FUNCTION public.system_begin_or_resume_erasure(UUID, UUID, TEXT, S
 GRANT EXECUTE ON FUNCTION public.system_begin_or_resume_erasure(UUID, UUID, TEXT, SMALLINT, TEXT, SMALLINT, TEXT, TEXT, UUID, UUID, TIMESTAMPTZ) TO service_role;
 ALTER FUNCTION public.system_begin_or_resume_erasure(UUID, UUID, TEXT, SMALLINT, TEXT, SMALLINT, TEXT, TEXT, UUID, UUID, TIMESTAMPTZ) OWNER TO netprep_definer_owner;
 
+DROP FUNCTION IF EXISTS public.system_confirm_phase1_auth_ban(UUID, BOOLEAN, BOOLEAN) RESTRICT;
+DROP FUNCTION IF EXISTS public.system_confirm_phase1_auth_ban(UUID, UUID, BOOLEAN, BOOLEAN) RESTRICT;
 CREATE OR REPLACE FUNCTION public.system_confirm_phase1_auth_ban(
-  p_erasure_log_id UUID, p_ban_confirmed BOOLEAN, p_signout_confirmed BOOLEAN
+  p_erasure_log_id UUID, p_worker_claim_token UUID, p_ban_confirmed BOOLEAN, p_signout_confirmed BOOLEAN
 )
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
-DECLARE v_log public.account_erasure_audit_log%ROWTYPE; v_next TEXT;
+DECLARE
+  v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
+  v_log public.account_erasure_audit_log%ROWTYPE;
+  v_next TEXT;
 BEGIN
   IF NOT public._is_trusted_auth_worker_context() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  IF p_erasure_log_id IS NULL OR p_worker_claim_token IS NULL THEN RAISE EXCEPTION 'Claim token required' USING ERRCODE = 'NP400'; END IF;
   SELECT * INTO v_log FROM public.account_erasure_audit_log WHERE id = p_erasure_log_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Erasure log not found' USING ERRCODE = 'NP400'; END IF;
+  IF v_log.worker_claim_token IS DISTINCT FROM p_worker_claim_token OR v_log.lease_expires_at < v_now THEN
+    RAISE EXCEPTION 'NP409_STALE_OR_EXPIRED_CLAIM' USING ERRCODE = 'NP409';
+  END IF;
+  IF v_log.erasure_state NOT IN ('freezing_initiated', 'phase1_auth_banned') THEN
+    RAISE EXCEPTION 'NP409_INVALID_ERASURE_STATE: state=%', v_log.erasure_state USING ERRCODE = 'NP409';
+  END IF;
+
   v_next := CASE WHEN COALESCE(p_ban_confirmed, FALSE) AND COALESCE(p_signout_confirmed, FALSE) THEN 'phase1_confirmed_ready_for_purge'
                  WHEN COALESCE(p_ban_confirmed, FALSE) THEN 'phase1_auth_banned' ELSE v_log.erasure_state END;
   UPDATE public.account_erasure_audit_log
@@ -891,11 +948,13 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object('erasure_log_id', v_log.id, 'erasure_state', v_log.erasure_state);
 END;
 $$;
-REVOKE ALL ON FUNCTION public.system_confirm_phase1_auth_ban(UUID, BOOLEAN, BOOLEAN) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.system_confirm_phase1_auth_ban(UUID, BOOLEAN, BOOLEAN) TO service_role;
-ALTER FUNCTION public.system_confirm_phase1_auth_ban(UUID, BOOLEAN, BOOLEAN) OWNER TO netprep_definer_owner;
+REVOKE ALL ON FUNCTION public.system_confirm_phase1_auth_ban(UUID, UUID, BOOLEAN, BOOLEAN) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.system_confirm_phase1_auth_ban(UUID, UUID, BOOLEAN, BOOLEAN) TO service_role;
+ALTER FUNCTION public.system_confirm_phase1_auth_ban(UUID, UUID, BOOLEAN, BOOLEAN) OWNER TO netprep_definer_owner;
 
-CREATE OR REPLACE FUNCTION public.system_execute_policy_b_db_purge(p_erasure_log_id UUID)
+DROP FUNCTION IF EXISTS public.system_execute_policy_b_db_purge(UUID) RESTRICT;
+DROP FUNCTION IF EXISTS public.system_execute_policy_b_db_purge(UUID, UUID) RESTRICT;
+CREATE OR REPLACE FUNCTION public.system_execute_policy_b_db_purge(p_erasure_log_id UUID, p_worker_claim_token UUID)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -905,8 +964,8 @@ DECLARE
   v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
   v_xid xid8 := pg_catalog.pg_current_xact_id();
   v_log public.account_erasure_audit_log%ROWTYPE;
+  v_lock_ok BOOLEAN := FALSE;
   v_uid UUID;
-  v_hist_log_id UUID;
   v_t TEXT;
   v_cnt BIGINT := 0;
   v_mock_rows BIGINT := 0; v_prac_rows BIGINT := 0; v_pyq_rows BIGINT := 0;
@@ -920,9 +979,16 @@ DECLARE
   ];
 BEGIN
   IF NOT public._is_trusted_auth_worker_context() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  IF p_erasure_log_id IS NULL OR p_worker_claim_token IS NULL THEN RAISE EXCEPTION 'Claim token required' USING ERRCODE = 'NP400'; END IF;
   SELECT * INTO v_log FROM public.account_erasure_audit_log WHERE id = p_erasure_log_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Erasure log not found' USING ERRCODE = 'NP400'; END IF;
-  IF v_log.erasure_state IN ('pending_auth_delete', 'failed_auth_retryable', 'auth_deleted') THEN
+  IF v_log.erasure_state = 'auth_deleted' THEN
+    RETURN pg_catalog.jsonb_build_object('erasure_log_id', v_log.id, 'already_purged', TRUE, 'erasure_state', v_log.erasure_state);
+  END IF;
+  IF v_log.worker_claim_token IS DISTINCT FROM p_worker_claim_token OR v_log.lease_expires_at < v_now THEN
+    RAISE EXCEPTION 'NP409_STALE_OR_EXPIRED_CLAIM' USING ERRCODE = 'NP409';
+  END IF;
+  IF v_log.erasure_state IN ('pending_auth_delete', 'failed_auth_retryable') THEN
     RETURN pg_catalog.jsonb_build_object('erasure_log_id', v_log.id, 'already_purged', TRUE, 'erasure_state', v_log.erasure_state);
   END IF;
   IF v_log.erasure_state IS DISTINCT FROM 'phase1_confirmed_ready_for_purge' THEN
@@ -930,6 +996,13 @@ BEGIN
   END IF;
 
   v_uid := v_log.pending_auth_user_id;
+  SELECT EXISTS (
+    SELECT 1 FROM public.account_auth_sync_locks lk
+    WHERE lk.target_user_id = v_uid AND lk.lock_owner_token = p_worker_claim_token AND lk.lease_expires_at >= v_now
+  ) INTO v_lock_ok;
+  IF NOT v_lock_ok THEN
+    RAISE EXCEPTION 'NP409_LOCK_FENCING_MISMATCH' USING ERRCODE = 'NP409';
+  END IF;
   UPDATE public.account_erasure_audit_log SET erasure_state = 'phase2_db_purge_in_progress', xact_id = v_xid WHERE id = p_erasure_log_id;
 
   -- Redact admin_activity_logs targeting this student (clear metadata first so CR-RET-04A dual-payload guard passes cleanly)
@@ -1039,7 +1112,11 @@ BEGIN
   SELECT v_log.id, 'account_auth_sync_lock', lk.target_user_id::text FROM public.account_auth_sync_locks lk WHERE lk.target_user_id = v_uid;
   DELETE FROM public.account_auth_sync_locks WHERE target_user_id = v_uid; GET DIAGNOSTICS v_cnt = ROW_COUNT; v_grp_a := v_grp_a + v_cnt;
 
+  INSERT INTO public.account_erasure_audit_targets (audit_log_id, target_kind, target_row_id)
+  SELECT v_log.id, 'profile_maintenance_auth_log', pm.id::text FROM public.profile_maintenance_auth_log pm WHERE pm.target_profile_id = v_uid;
   DELETE FROM public.profile_maintenance_auth_log WHERE target_profile_id = v_uid; GET DIAGNOSTICS v_cnt = ROW_COUNT; v_grp_a := v_grp_a + v_cnt;
+
+  -- Note: user_roles & student_rpc_idempotency lack trigger-fenced delete guards and are recorded via aggregate counts in purged_counts_jsonb
   DELETE FROM public.user_roles WHERE user_id = v_uid; GET DIAGNOSTICS v_cnt = ROW_COUNT; v_grp_a := v_grp_a + v_cnt;
   DELETE FROM public.student_rpc_idempotency WHERE user_id = v_uid; GET DIAGNOSTICS v_idemp = ROW_COUNT;
 
@@ -1061,12 +1138,14 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object('erasure_log_id', v_log.id, 'erasure_state', 'pending_auth_delete', 'counts', v_counts);
 END;
 $$;
-REVOKE ALL ON FUNCTION public.system_execute_policy_b_db_purge(UUID) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.system_execute_policy_b_db_purge(UUID) TO service_role;
-ALTER FUNCTION public.system_execute_policy_b_db_purge(UUID) OWNER TO netprep_definer_owner;
+REVOKE ALL ON FUNCTION public.system_execute_policy_b_db_purge(UUID, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.system_execute_policy_b_db_purge(UUID, UUID) TO service_role;
+ALTER FUNCTION public.system_execute_policy_b_db_purge(UUID, UUID) OWNER TO netprep_definer_owner;
 
+DROP FUNCTION IF EXISTS public.system_finalize_auth_deleted(UUID, BOOLEAN, TEXT) RESTRICT;
+DROP FUNCTION IF EXISTS public.system_finalize_auth_deleted(UUID, UUID, BOOLEAN, TEXT) RESTRICT;
 CREATE OR REPLACE FUNCTION public.system_finalize_auth_deleted(
-  p_erasure_log_id UUID, p_deleted BOOLEAN, p_error_code TEXT DEFAULT NULL
+  p_erasure_log_id UUID, p_worker_claim_token UUID, p_deleted BOOLEAN, p_error_code TEXT DEFAULT NULL
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -1076,8 +1155,18 @@ AS $$
 DECLARE v_now TIMESTAMPTZ := pg_catalog.clock_timestamp(); v_log public.account_erasure_audit_log%ROWTYPE;
 BEGIN
   IF NOT public._is_trusted_auth_worker_context() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  IF p_erasure_log_id IS NULL OR p_worker_claim_token IS NULL THEN RAISE EXCEPTION 'Claim token required' USING ERRCODE = 'NP400'; END IF;
   SELECT * INTO v_log FROM public.account_erasure_audit_log WHERE id = p_erasure_log_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Erasure log not found' USING ERRCODE = 'NP400'; END IF;
+  IF v_log.erasure_state = 'auth_deleted' THEN
+    RAISE EXCEPTION 'NP409_ERASURE_ALREADY_FINALIZED' USING ERRCODE = 'NP409';
+  END IF;
+  IF v_log.worker_claim_token IS DISTINCT FROM p_worker_claim_token OR v_log.lease_expires_at < v_now THEN
+    RAISE EXCEPTION 'NP409_STALE_OR_EXPIRED_CLAIM' USING ERRCODE = 'NP409';
+  END IF;
+  IF v_log.erasure_state NOT IN ('pending_auth_delete', 'failed_auth_retryable') THEN
+    RAISE EXCEPTION 'NP409_INVALID_ERASURE_STATE: state=%', v_log.erasure_state USING ERRCODE = 'NP409';
+  END IF;
   IF p_deleted THEN
     UPDATE public.account_erasure_audit_log
     SET erasure_state = 'auth_deleted', pending_auth_user_id = NULL, worker_claim_token = NULL,
@@ -1093,9 +1182,9 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object('erasure_log_id', v_log.id, 'erasure_state', v_log.erasure_state, 'receipt_delivery_state', v_log.receipt_delivery_state);
 END;
 $$;
-REVOKE ALL ON FUNCTION public.system_finalize_auth_deleted(UUID, BOOLEAN, TEXT) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.system_finalize_auth_deleted(UUID, BOOLEAN, TEXT) TO service_role;
-ALTER FUNCTION public.system_finalize_auth_deleted(UUID, BOOLEAN, TEXT) OWNER TO netprep_definer_owner;
+REVOKE ALL ON FUNCTION public.system_finalize_auth_deleted(UUID, UUID, BOOLEAN, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.system_finalize_auth_deleted(UUID, UUID, BOOLEAN, TEXT) TO service_role;
+ALTER FUNCTION public.system_finalize_auth_deleted(UUID, UUID, BOOLEAN, TEXT) OWNER TO netprep_definer_owner;
 
 CREATE OR REPLACE FUNCTION public.system_claim_erasure_receipt(
   p_erasure_request_key UUID, p_incoming_proof_sha256 TEXT, p_receipt_claim_token UUID

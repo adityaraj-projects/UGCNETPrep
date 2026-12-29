@@ -135,36 +135,45 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     const logId = began.erasure_log_id as string;
+    if (began.erasure_state === 'auth_deleted') {
+      return reply({ completed: true, erasure_log_id: logId, erasure_state: 'auth_deleted' });
+    }
 
     // Phase 1: Ban + global signOut
     if (began.erasure_state === 'freezing_initiated' || began.erasure_state === 'phase1_auth_banned') {
       const { error: banErr } = await adminClient.auth.admin.updateUserById(targetUid, { ban_duration: '876000h' });
       if (banErr) return reply({ error: 'PHASE1_BAN_FAILED' }, 503);
       const { error: signErr } = await adminClient.auth.admin.signOut(targetUid, 'global');
-      await adminClient.rpc('system_confirm_phase1_auth_ban', {
+      const { error: confErr } = await adminClient.rpc('system_confirm_phase1_auth_ban', {
         p_erasure_log_id: logId,
+        p_worker_claim_token: workerClaim,
         p_ban_confirmed: true,
         p_signout_confirmed: !signErr,
       });
+      if (confErr) return reply({ error: 'NP409_STALE_OR_EXPIRED_CLAIM' }, 409);
       if (signErr) return reply({ error: 'PHASE1_SIGNOUT_RETRY_REQUIRED' }, 503);
     }
 
     // Phase 2: Atomic 33-table DB purge
     const { error: purgeErr } = await adminClient.rpc('system_execute_policy_b_db_purge', {
       p_erasure_log_id: logId,
+      p_worker_claim_token: workerClaim,
     });
     if (purgeErr) {
       console.error('erasure_phase2_failed', redactLogMeta({ erasureLogId: logId, message: purgeErr.message }));
-      return reply({ error: 'PHASE2_PURGE_FAILED' }, 500);
+      const status = purgeErr.message.includes('NP409') ? 409 : 500;
+      return reply({ error: status === 409 ? 'NP409_STALE_OR_EXPIRED_CLAIM' : 'PHASE2_PURGE_FAILED' }, status);
     }
 
     // Phase 3: Delete GoTrue auth user cleanly
     const { error: delErr } = await adminClient.auth.admin.deleteUser(targetUid);
-    const { data: fin } = await adminClient.rpc('system_finalize_auth_deleted', {
+    const { data: fin, error: finErr } = await adminClient.rpc('system_finalize_auth_deleted', {
       p_erasure_log_id: logId,
+      p_worker_claim_token: workerClaim,
       p_deleted: !delErr,
       p_error_code: delErr ? 'GOTRUE_5XX' : null,
     });
+    if (finErr) return reply({ error: 'NP409_STALE_OR_EXPIRED_CLAIM' }, 409);
     if (delErr) return reply({ error: 'GOTRUE_DELETE_RETRYABLE', state: fin }, 503);
 
     return reply({ completed: true, erasure_log_id: logId, erasure_state: 'auth_deleted' });

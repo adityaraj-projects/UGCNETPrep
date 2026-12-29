@@ -114,14 +114,19 @@ RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_cata
 AS $$
 DECLARE
   v_actor_id UUID := auth.uid();
-  v_max_limit CONSTANT INTEGER := 200; -- PROP-LIM-01 Owner Decision (max 200/call; Staging/Prod execution pending)
-  v_safe_offset INTEGER := GREATEST(COALESCE(p_offset, 0), 0);
+  v_max_limit CONSTANT INTEGER := 200; -- Reconciles Companion Rev13 PROP-LIM-01 with Owner Decision #3 (max 200/call; Staging/Prod pending)
+  v_max_offset CONSTANT INTEGER := 100000;
+  v_safe_offset INTEGER := COALESCE(p_offset, 0);
   v_rows JSONB;
 BEGIN
   IF v_actor_id IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
   IF p_limit IS NULL OR p_limit < 1 OR p_limit > v_max_limit THEN
     RAISE EXCEPTION 'Invalid p_limit % (allowed 1..%)', p_limit, v_max_limit USING ERRCODE = 'NP400';
   END IF;
+  IF p_offset IS NOT NULL AND (v_safe_offset < 0 OR v_safe_offset > v_max_offset) THEN
+    RAISE EXCEPTION 'Invalid p_offset % (allowed 0..%)', p_offset, v_max_offset USING ERRCODE = 'NP400';
+  END IF;
+  v_safe_offset := GREATEST(v_safe_offset, 0);
 
   SELECT COALESCE(jsonb_agg(item ORDER BY (item ->> 'created_at') DESC, (item ->> 'id') ASC), '[]'::jsonb)
   INTO v_rows

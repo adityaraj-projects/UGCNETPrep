@@ -65,7 +65,7 @@ BEGIN
       v_canonical_cnt, v_named_total_cnt, v_fn_total_refs USING ERRCODE = '42501';
   END IF;
 
-  -- PROP-WRK-01 Audit of auth.uid() internals (proowner / prosecdef)
+  -- PROP-WRK-01 Prerequisite: Audit & enforce auth.uid() owner + SECURITY INVOKER expectation
   SELECT r.rolname, p.prosecdef INTO v_auth_uid_owner, v_auth_uid_secdef
   FROM pg_catalog.pg_proc p
   JOIN pg_catalog.pg_roles r ON r.oid = p.proowner
@@ -73,6 +73,11 @@ BEGIN
 
   IF v_auth_uid_owner IS NULL THEN
     RAISE EXCEPTION 'PREFLIGHT_FAIL_PROP_WRK_01: auth.uid() missing in auth schema' USING ERRCODE = '42501';
+  END IF;
+  IF v_auth_uid_owner NOT IN ('supabase_auth_admin', 'supabase_admin', 'postgres')
+     OR v_auth_uid_secdef IS DISTINCT FROM FALSE THEN
+    RAISE EXCEPTION 'PREFLIGHT_FAIL_PROP_WRK_01: auth.uid() drift owner=% prosecdef=% (expected platform role & SECURITY INVOKER)',
+      v_auth_uid_owner, v_auth_uid_secdef USING ERRCODE = '23514';
   END IF;
 END;
 $$;
