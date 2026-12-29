@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockFrom = vi.fn();
 const mockRpc = vi.fn();
+const mockStorageFrom = vi.fn();
 const mockFunctionsInvoke = vi.fn();
 
 vi.mock('../../lib/supabase/client', () => ({
@@ -9,13 +10,13 @@ vi.mock('../../lib/supabase/client', () => ({
   supabase: {
     from: (...args: unknown[]) => mockFrom(...args),
     rpc: (...args: unknown[]) => mockRpc(...args),
-    storage: { from: vi.fn() },
+    storage: { from: (...args: unknown[]) => mockStorageFrom(...args) },
     functions: { invoke: (...args: unknown[]) => mockFunctionsInvoke(...args) },
   },
   requireSupabase: () => ({
     from: (...args: unknown[]) => mockFrom(...args),
     rpc: (...args: unknown[]) => mockRpc(...args),
-    storage: { from: vi.fn() },
+    storage: { from: (...args: unknown[]) => mockStorageFrom(...args) },
     functions: { invoke: (...args: unknown[]) => mockFunctionsInvoke(...args) },
   }),
 }));
@@ -223,6 +224,20 @@ describe('Stage 4 Frontend Cutover Security Contracts', () => {
       }),
     );
 
+    await updateMockTestMetadataStatus('mock-1', {
+      answer_release_policy: 'manual_release',
+      answers_released_at: '2026-12-30T10:00:00Z',
+    });
+    expect(mockRpc).toHaveBeenCalledWith(
+      'admin_release_mock_answers',
+      expect.objectContaining({
+        p_mock_id: 'mock-1',
+        p_answer_release_policy: 'manual_release',
+        p_answers_released_at: '2026-12-30T10:00:00Z',
+        p_idempotency_key: expect.any(String),
+      }),
+    );
+
     await deleteMockTest('mock-1');
     expect(mockRpc).toHaveBeenCalledWith(
       'admin_archive_mock',
@@ -231,5 +246,91 @@ describe('Stage 4 Frontend Cutover Security Contracts', () => {
         p_idempotency_key: expect.any(String),
       }),
     );
+  });
+
+  it('routes question bank creation and study material CRUD cleanly through hardened RPCs (B3-F01 / B3-F04)', async () => {
+    const { createQuestionBank } = await import('../questionBankService');
+    const { createStudyMaterial, updateStudyMaterial, deleteStudyMaterial } = await import('../materialService');
+
+    mockRpc.mockResolvedValue({
+      data: { id: 'rec-1', status: 'draft', storage_path: 'papers/paper-1/notes.pdf' },
+      error: null,
+    });
+
+    await createQuestionBank({
+      paper_id: 'paper-1',
+      title: 'Paper 1 Core Bank',
+      status: 'draft',
+    });
+    expect(mockRpc).toHaveBeenCalledWith(
+      'admin_create_question_bank',
+      expect.objectContaining({
+        p_paper_id: 'paper-1',
+        p_title: 'Paper 1 Core Bank',
+        p_idempotency_key: expect.any(String),
+      }),
+    );
+
+    await createStudyMaterial({
+      paper_id: 'paper-1',
+      title: 'Research Notes PDF',
+      material_type: 'pdf_notes',
+      storage_path: 'papers/paper-1/notes.pdf',
+      created_by: 'spoofed-actor-ignored',
+    });
+    expect(mockRpc).toHaveBeenCalledWith(
+      'admin_save_study_material',
+      expect.objectContaining({
+        p_material_id: null,
+        p_payload: expect.not.objectContaining({ created_by: 'spoofed-actor-ignored' }),
+        p_idempotency_key: expect.any(String),
+      }),
+    );
+
+    await updateStudyMaterial('mat-1', { status: 'published' });
+    expect(mockRpc).toHaveBeenCalledWith(
+      'admin_save_study_material',
+      expect.objectContaining({
+        p_material_id: 'mat-1',
+        p_payload: { status: 'published' },
+        p_idempotency_key: expect.any(String),
+      }),
+    );
+
+    const mockRemove = vi.fn().mockResolvedValue({ error: null });
+    mockStorageFrom.mockReturnValue({ remove: mockRemove });
+    await deleteStudyMaterial({
+      id: 'mat-1',
+      paper_id: 'paper-1',
+      category_id: null,
+      unit_id: null,
+      topic_id: null,
+      exam_cycle_id: null,
+      subject_id: null,
+      subtopic_id: null,
+      title: 'Research Notes PDF',
+      description: null,
+      material_type: 'pdf_notes',
+      file_type: 'pdf',
+      file_size_bytes: 120,
+      language: 'English',
+      total_pages: null,
+      storage_path: 'papers/paper-1/notes.pdf',
+      external_url: null,
+      is_downloadable: true,
+      visibility: 'authenticated',
+      status: 'draft',
+      created_by: null,
+      created_at: '2026-12-30T00:00:00Z',
+      updated_at: '2026-12-30T00:00:00Z',
+    });
+    expect(mockRpc).toHaveBeenCalledWith(
+      'admin_delete_study_material',
+      expect.objectContaining({
+        p_material_id: 'mat-1',
+        p_idempotency_key: expect.any(String),
+      }),
+    );
+    expect(mockRemove).toHaveBeenCalledWith(['papers/paper-1/notes.pdf']);
   });
 });

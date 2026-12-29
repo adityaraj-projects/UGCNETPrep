@@ -80,6 +80,15 @@ DROP POLICY IF EXISTS "questions_admin_write" ON public.questions;
 DROP POLICY IF EXISTS "question_options_admin_write" ON public.question_options;
 DROP POLICY IF EXISTS "pyq_admin_write" ON public.previous_year_questions;
 DROP POLICY IF EXISTS "question_answer_keys_admin_only" ON public.question_answer_keys;
+DROP POLICY IF EXISTS "question_banks_admin_write" ON public.question_banks;
+
+REVOKE ALL ON TABLE public.question_banks FROM PUBLIC, anon;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.question_banks FROM authenticated;
+GRANT SELECT ON TABLE public.question_banks TO authenticated;
+
+DROP POLICY IF EXISTS "question_banks_published_read" ON public.question_banks;
+CREATE POLICY "question_banks_published_read" ON public.question_banks FOR SELECT TO authenticated
+  USING (public.is_admin() OR (status = 'published'::public.content_status AND public.is_account_active()));
 
 DROP POLICY IF EXISTS "questions_published_read" ON public.questions;
 CREATE POLICY "questions_published_read" ON public.questions FOR SELECT TO authenticated
@@ -1040,14 +1049,100 @@ GRANT EXECUTE ON FUNCTION public.bulk_import_bank_questions(UUID, UUID, TEXT, TE
 REVOKE ALL ON FUNCTION public.bulk_import_pyq_questions(UUID, UUID, TEXT, JSONB, INTEGER, INTEGER, JSONB, JSONB, BOOLEAN) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.bulk_import_pyq_questions(UUID, UUID, TEXT, JSONB, INTEGER, INTEGER, JSONB, JSONB, BOOLEAN) TO authenticated;
 
--- Extend admin_rpc_idempotency CHECK to support mock authoring & cloning RPCs cleanly
+-- Extend admin_rpc_idempotency CHECK to support question banks, mock authoring/release & material RPCs cleanly
 ALTER TABLE public.admin_rpc_idempotency DROP CONSTRAINT IF EXISTS admin_rpc_idempotency_operation_name_check;
 ALTER TABLE public.admin_rpc_idempotency ADD CONSTRAINT admin_rpc_idempotency_operation_name_check CHECK (
   operation_name IN (
     'admin_save_question_bundle', 'bulk_import_bank_questions', 'bulk_import_pyq_questions',
-    'admin_save_mock_bundle', 'admin_set_mock_status', 'admin_archive_mock', 'clone_mock_test'
+    'admin_create_question_bank',
+    'admin_save_mock_bundle', 'admin_set_mock_status', 'admin_archive_mock', 'admin_release_mock_answers', 'clone_mock_test',
+    'admin_save_study_material', 'admin_delete_study_material'
   )
 );
+
+-- Hardened question_banks creation RPC (B3-F04 — eliminates direct authenticated table INSERT)
+DROP FUNCTION IF EXISTS public.admin_create_question_bank(UUID, UUID, TEXT, TEXT, public.content_status, UUID) RESTRICT;
+CREATE OR REPLACE FUNCTION public.admin_create_question_bank(
+  p_paper_id UUID,
+  p_unit_id UUID DEFAULT NULL,
+  p_title TEXT DEFAULT NULL,
+  p_description TEXT DEFAULT NULL,
+  p_status public.content_status DEFAULT 'draft'::public.content_status,
+  p_idempotency_key UUID DEFAULT NULL
+)
+RETURNS public.question_banks
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  v_actor_id      UUID := auth.uid();
+  v_op_name       TEXT := 'admin_create_question_bank';
+  v_batch_id      UUID := p_idempotency_key;
+  v_title         TEXT := NULLIF(btrim(COALESCE(p_title, '')), '');
+  v_desc          TEXT := NULLIF(btrim(COALESCE(p_description, '')), '');
+  v_status        public.content_status := COALESCE(p_status, 'draft'::public.content_status);
+  v_payload_hash  TEXT;
+  v_claim_state   TEXT;
+  v_existing_hash TEXT;
+  v_existing_resp JSONB;
+  v_bank          public.question_banks%ROWTYPE;
+BEGIN
+  IF v_actor_id IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  IF p_paper_id IS NULL OR v_title IS NULL OR v_batch_id IS NULL THEN
+    RAISE EXCEPTION 'p_paper_id, non-empty p_title, and p_idempotency_key are required' USING ERRCODE = 'NP400';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM public.papers WHERE id = p_paper_id) THEN
+    RAISE EXCEPTION 'Referenced paper not found' USING ERRCODE = 'NP400';
+  END IF;
+  IF p_unit_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.syllabus_units WHERE id = p_unit_id AND paper_id = p_paper_id
+  ) THEN
+    RAISE EXCEPTION 'Referenced syllabus unit does not belong to paper' USING ERRCODE = 'NP400';
+  END IF;
+
+  v_payload_hash := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(
+      p_paper_id::text || '|' || COALESCE(p_unit_id::text, '') || '|' || v_title || '|' || COALESCE(v_desc, '') || '|' || v_status::text,
+      'UTF8'
+    )),
+    'hex'
+  );
+
+  INSERT INTO public.admin_rpc_idempotency (actor_id, operation_name, batch_id, payload_sha256, state, expires_at)
+  VALUES (v_actor_id, v_op_name, v_batch_id, v_payload_hash, 'in_progress', pg_catalog.clock_timestamp() + interval '7 days')
+  ON CONFLICT (actor_id, operation_name, batch_id) DO NOTHING RETURNING state INTO v_claim_state;
+
+  IF NOT FOUND THEN
+    SELECT state, payload_sha256, response_jsonb INTO v_claim_state, v_existing_hash, v_existing_resp
+    FROM public.admin_rpc_idempotency
+    WHERE actor_id = v_actor_id AND operation_name = v_op_name AND batch_id = v_batch_id;
+    IF v_existing_hash IS DISTINCT FROM v_payload_hash THEN RAISE EXCEPTION 'Idempotency mismatch' USING ERRCODE = 'NP409'; END IF;
+    IF v_claim_state = 'completed' AND (v_existing_resp ? 'id') THEN
+      SELECT * INTO v_bank FROM public.question_banks WHERE id = (v_existing_resp ->> 'id')::UUID;
+      IF FOUND THEN RETURN v_bank; END IF;
+    END IF;
+    RAISE EXCEPTION 'Concurrent question bank create in progress' USING ERRCODE = '55P03';
+  END IF;
+
+  INSERT INTO public.question_banks (paper_id, unit_id, title, description, status, created_by)
+  VALUES (p_paper_id, p_unit_id, v_title, v_desc, v_status, v_actor_id)
+  RETURNING * INTO v_bank;
+
+  INSERT INTO public.admin_activity_logs (actor_id, action, entity_type, entity_id, details)
+  VALUES (v_actor_id, 'create_record', 'question_banks', v_bank.id, pg_catalog.jsonb_build_object('status', v_bank.status::text, 'paper_id', p_paper_id::text));
+
+  UPDATE public.admin_rpc_idempotency
+  SET state = 'completed', response_jsonb = pg_catalog.jsonb_build_object('id', v_bank.id)
+  WHERE actor_id = v_actor_id AND operation_name = v_op_name AND batch_id = v_batch_id;
+
+  RETURN v_bank;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.admin_create_question_bank(UUID, UUID, TEXT, TEXT, public.content_status, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_create_question_bank(UUID, UUID, TEXT, TEXT, public.content_status, UUID) TO authenticated;
+ALTER FUNCTION public.admin_create_question_bank(UUID, UUID, TEXT, TEXT, public.content_status, UUID) OWNER TO netprep_definer_owner;
 
 -- Safe 26-column SELECT on public.questions (preserves student question presentation; tolerance/explanation stay revoked)
 GRANT SELECT (

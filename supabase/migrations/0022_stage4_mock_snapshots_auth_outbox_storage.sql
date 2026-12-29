@@ -1005,12 +1005,213 @@ $$;
 CREATE TRIGGER trg_guard_delivery_attempts_append_only BEFORE UPDATE OR DELETE ON public.account_auth_delivery_attempts
   FOR EACH ROW EXECUTE FUNCTION public.guard_delivery_attempts_append_only();
 
--- STEP 4C: Storage Direct Client Signing Removal (SEC03-F37 + R2-14 Staging Gate)
+-- STEP 4C: Storage & Study Materials Direct DML Removal (SEC03-F37 + B3-F01 + R2-14 Staging Gate)
 DROP POLICY IF EXISTS "study_materials_storage_student_published_read" ON storage.objects;
 DROP POLICY IF EXISTS "study_materials_storage_admin_all" ON storage.objects;
 CREATE POLICY "study_materials_storage_admin_all" ON storage.objects FOR ALL TO authenticated
   USING (bucket_id = 'study-materials' AND public.is_admin())
   WITH CHECK (bucket_id = 'study-materials' AND public.is_admin());
+
+REVOKE ALL ON TABLE public.study_materials FROM PUBLIC, anon;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.study_materials FROM authenticated;
+GRANT SELECT ON TABLE public.study_materials TO authenticated;
+DROP POLICY IF EXISTS "study_materials_admin_write" ON public.study_materials;
+DROP POLICY IF EXISTS "study_materials_published_read" ON public.study_materials;
+CREATE POLICY "study_materials_published_read" ON public.study_materials FOR SELECT TO authenticated
+  USING (public.is_admin() OR (public.is_account_active() AND status = 'published'::public.content_status AND visibility IN ('public', 'authenticated')));
+
+DROP FUNCTION IF EXISTS public.admin_save_study_material(UUID, JSONB, UUID) RESTRICT;
+CREATE OR REPLACE FUNCTION public.admin_save_study_material(
+  p_material_id UUID,
+  p_payload JSONB,
+  p_idempotency_key UUID DEFAULT NULL
+)
+RETURNS public.study_materials
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  v_actor_id      UUID := auth.uid();
+  v_op_name       TEXT := 'admin_save_study_material';
+  v_batch_id      UUID := p_idempotency_key;
+  v_payload_hash  TEXT;
+  v_claim_state   TEXT;
+  v_existing_hash TEXT;
+  v_existing_resp JSONB;
+  v_mat           public.study_materials%ROWTYPE;
+  v_storage_path  TEXT;
+BEGIN
+  IF v_actor_id IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  IF p_payload IS NULL OR pg_catalog.jsonb_typeof(p_payload) <> 'object' OR v_batch_id IS NULL THEN
+    RAISE EXCEPTION 'Object p_payload and p_idempotency_key are required' USING ERRCODE = 'NP400';
+  END IF;
+
+  v_payload_hash := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(COALESCE(p_material_id::text, '') || '|' || p_payload::text, 'UTF8')),
+    'hex'
+  );
+  INSERT INTO public.admin_rpc_idempotency (actor_id, operation_name, batch_id, payload_sha256, state, expires_at)
+  VALUES (v_actor_id, v_op_name, v_batch_id, v_payload_hash, 'in_progress', pg_catalog.clock_timestamp() + interval '7 days')
+  ON CONFLICT (actor_id, operation_name, batch_id) DO NOTHING RETURNING state INTO v_claim_state;
+  IF NOT FOUND THEN
+    SELECT state, payload_sha256, response_jsonb INTO v_claim_state, v_existing_hash, v_existing_resp
+    FROM public.admin_rpc_idempotency WHERE actor_id = v_actor_id AND operation_name = v_op_name AND batch_id = v_batch_id;
+    IF v_existing_hash IS DISTINCT FROM v_payload_hash THEN RAISE EXCEPTION 'Idempotency mismatch' USING ERRCODE = 'NP409'; END IF;
+    IF v_claim_state = 'completed' AND (v_existing_resp ? 'id') THEN
+      SELECT * INTO v_mat FROM public.study_materials WHERE id = (v_existing_resp ->> 'id')::UUID;
+      IF FOUND THEN RETURN v_mat; END IF;
+    END IF;
+    RAISE EXCEPTION 'Concurrent study material save' USING ERRCODE = '55P03';
+  END IF;
+
+  IF p_payload ? 'storage_path' THEN
+    v_storage_path := NULLIF(btrim(COALESCE(p_payload ->> 'storage_path', '')), '');
+    IF v_storage_path IS NOT NULL AND (
+      v_storage_path LIKE '/%' OR v_storage_path LIKE '%..%' OR v_storage_path LIKE '%\\%' OR v_storage_path LIKE '%://%'
+    ) THEN
+      RAISE EXCEPTION 'Unsafe study_materials storage_path' USING ERRCODE = 'NP400';
+    END IF;
+  END IF;
+
+  IF p_material_id IS NULL THEN
+    IF NULLIF(p_payload ->> 'paper_id', '') IS NULL OR NULLIF(btrim(COALESCE(p_payload ->> 'title', '')), '') IS NULL THEN
+      RAISE EXCEPTION 'paper_id and non-empty title required' USING ERRCODE = 'NP400';
+    END IF;
+    INSERT INTO public.study_materials (
+      category_id, exam_cycle_id, subject_id, paper_id, unit_id, topic_id, subtopic_id,
+      title, description, material_type, file_type, file_size_bytes, language, total_pages,
+      storage_path, external_url, is_downloadable, visibility, status, created_by
+    )
+    VALUES (
+      NULLIF(p_payload ->> 'category_id', '')::UUID,
+      NULLIF(p_payload ->> 'exam_cycle_id', '')::UUID,
+      NULLIF(p_payload ->> 'subject_id', '')::UUID,
+      (p_payload ->> 'paper_id')::UUID,
+      NULLIF(p_payload ->> 'unit_id', '')::UUID,
+      NULLIF(p_payload ->> 'topic_id', '')::UUID,
+      NULLIF(p_payload ->> 'subtopic_id', '')::UUID,
+      btrim(p_payload ->> 'title'),
+      NULLIF(p_payload ->> 'description', ''),
+      COALESCE(NULLIF(p_payload ->> 'material_type', ''), 'pdf_notes'),
+      COALESCE(NULLIF(p_payload ->> 'file_type', ''), 'pdf'),
+      NULLIF(p_payload ->> 'file_size_bytes', '')::BIGINT,
+      COALESCE(NULLIF(p_payload ->> 'language', ''), 'English'),
+      NULLIF(p_payload ->> 'total_pages', '')::INTEGER,
+      v_storage_path,
+      NULLIF(p_payload ->> 'external_url', ''),
+      COALESCE((p_payload ->> 'is_downloadable')::BOOLEAN, TRUE),
+      COALESCE(NULLIF(p_payload ->> 'visibility', ''), 'authenticated'),
+      COALESCE(NULLIF(p_payload ->> 'status', ''), 'draft')::public.content_status,
+      v_actor_id
+    )
+    RETURNING * INTO v_mat;
+  ELSE
+    SELECT * INTO v_mat FROM public.study_materials WHERE id = p_material_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Study material not found' USING ERRCODE = 'NP400'; END IF;
+
+    UPDATE public.study_materials SET
+      category_id = CASE WHEN p_payload ? 'category_id' THEN NULLIF(p_payload ->> 'category_id', '')::UUID ELSE category_id END,
+      exam_cycle_id = CASE WHEN p_payload ? 'exam_cycle_id' THEN NULLIF(p_payload ->> 'exam_cycle_id', '')::UUID ELSE exam_cycle_id END,
+      subject_id = CASE WHEN p_payload ? 'subject_id' THEN NULLIF(p_payload ->> 'subject_id', '')::UUID ELSE subject_id END,
+      paper_id = CASE WHEN p_payload ? 'paper_id' THEN (p_payload ->> 'paper_id')::UUID ELSE paper_id END,
+      unit_id = CASE WHEN p_payload ? 'unit_id' THEN NULLIF(p_payload ->> 'unit_id', '')::UUID ELSE unit_id END,
+      topic_id = CASE WHEN p_payload ? 'topic_id' THEN NULLIF(p_payload ->> 'topic_id', '')::UUID ELSE topic_id END,
+      subtopic_id = CASE WHEN p_payload ? 'subtopic_id' THEN NULLIF(p_payload ->> 'subtopic_id', '')::UUID ELSE subtopic_id END,
+      title = CASE WHEN p_payload ? 'title' THEN btrim(p_payload ->> 'title') ELSE title END,
+      description = CASE WHEN p_payload ? 'description' THEN NULLIF(p_payload ->> 'description', '') ELSE description END,
+      material_type = CASE WHEN p_payload ? 'material_type' THEN COALESCE(NULLIF(p_payload ->> 'material_type', ''), material_type) ELSE material_type END,
+      file_type = CASE WHEN p_payload ? 'file_type' THEN COALESCE(NULLIF(p_payload ->> 'file_type', ''), file_type) ELSE file_type END,
+      file_size_bytes = CASE WHEN p_payload ? 'file_size_bytes' THEN NULLIF(p_payload ->> 'file_size_bytes', '')::BIGINT ELSE file_size_bytes END,
+      language = CASE WHEN p_payload ? 'language' THEN COALESCE(NULLIF(p_payload ->> 'language', ''), language) ELSE language END,
+      total_pages = CASE WHEN p_payload ? 'total_pages' THEN NULLIF(p_payload ->> 'total_pages', '')::INTEGER ELSE total_pages END,
+      storage_path = CASE WHEN p_payload ? 'storage_path' THEN v_storage_path ELSE storage_path END,
+      external_url = CASE WHEN p_payload ? 'external_url' THEN NULLIF(p_payload ->> 'external_url', '') ELSE external_url END,
+      is_downloadable = CASE WHEN p_payload ? 'is_downloadable' THEN COALESCE((p_payload ->> 'is_downloadable')::BOOLEAN, is_downloadable) ELSE is_downloadable END,
+      visibility = CASE WHEN p_payload ? 'visibility' THEN COALESCE(NULLIF(p_payload ->> 'visibility', ''), visibility) ELSE visibility END,
+      status = CASE WHEN p_payload ? 'status' THEN (p_payload ->> 'status')::public.content_status ELSE status END
+    WHERE id = p_material_id
+    RETURNING * INTO v_mat;
+  END IF;
+
+  INSERT INTO public.admin_activity_logs (actor_id, action, entity_type, entity_id, details)
+  VALUES (
+    v_actor_id,
+    CASE WHEN p_material_id IS NULL THEN 'create_record' ELSE 'update_record' END,
+    'study_materials', v_mat.id,
+    pg_catalog.jsonb_build_object('status', v_mat.status::text, 'paper_id', v_mat.paper_id::text)
+  );
+
+  UPDATE public.admin_rpc_idempotency
+  SET state = 'completed', response_jsonb = pg_catalog.jsonb_build_object('id', v_mat.id)
+  WHERE actor_id = v_actor_id AND operation_name = v_op_name AND batch_id = v_batch_id;
+
+  RETURN v_mat;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.admin_save_study_material(UUID, JSONB, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_save_study_material(UUID, JSONB, UUID) TO authenticated;
+ALTER FUNCTION public.admin_save_study_material(UUID, JSONB, UUID) OWNER TO netprep_definer_owner;
+
+DROP FUNCTION IF EXISTS public.admin_delete_study_material(UUID, UUID) RESTRICT;
+CREATE OR REPLACE FUNCTION public.admin_delete_study_material(
+  p_material_id UUID,
+  p_idempotency_key UUID DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  v_actor_id      UUID := auth.uid();
+  v_op_name       TEXT := 'admin_delete_study_material';
+  v_batch_id      UUID := p_idempotency_key;
+  v_payload_hash  TEXT;
+  v_claim_state   TEXT;
+  v_existing_hash TEXT;
+  v_existing_resp JSONB;
+  v_mat           public.study_materials%ROWTYPE;
+  v_resp          JSONB;
+BEGIN
+  IF v_actor_id IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  IF p_material_id IS NULL OR v_batch_id IS NULL THEN
+    RAISE EXCEPTION 'p_material_id and p_idempotency_key are required' USING ERRCODE = 'NP400';
+  END IF;
+
+  v_payload_hash := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_material_id::text, 'UTF8')), 'hex');
+  INSERT INTO public.admin_rpc_idempotency (actor_id, operation_name, batch_id, payload_sha256, state, expires_at)
+  VALUES (v_actor_id, v_op_name, v_batch_id, v_payload_hash, 'in_progress', pg_catalog.clock_timestamp() + interval '7 days')
+  ON CONFLICT (actor_id, operation_name, batch_id) DO NOTHING RETURNING state INTO v_claim_state;
+  IF NOT FOUND THEN
+    SELECT state, payload_sha256, response_jsonb INTO v_claim_state, v_existing_hash, v_existing_resp
+    FROM public.admin_rpc_idempotency WHERE actor_id = v_actor_id AND operation_name = v_op_name AND batch_id = v_batch_id;
+    IF v_existing_hash IS DISTINCT FROM v_payload_hash THEN RAISE EXCEPTION 'Idempotency mismatch' USING ERRCODE = 'NP409'; END IF;
+    IF v_claim_state = 'completed' AND v_existing_resp IS NOT NULL THEN RETURN v_existing_resp; END IF;
+    RAISE EXCEPTION 'Concurrent study material delete' USING ERRCODE = '55P03';
+  END IF;
+
+  SELECT * INTO v_mat FROM public.study_materials WHERE id = p_material_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Study material not found' USING ERRCODE = 'NP400'; END IF;
+
+  DELETE FROM public.study_materials WHERE id = p_material_id;
+
+  INSERT INTO public.admin_activity_logs (actor_id, action, entity_type, entity_id, details)
+  VALUES (
+    v_actor_id, 'archive_record', 'study_materials', p_material_id,
+    pg_catalog.jsonb_build_object('old_status', v_mat.status::text, 'paper_id', v_mat.paper_id::text)
+  );
+
+  v_resp := pg_catalog.jsonb_build_object('deleted', TRUE, 'id', p_material_id, 'storage_path', v_mat.storage_path);
+  UPDATE public.admin_rpc_idempotency SET state = 'completed', response_jsonb = v_resp
+  WHERE actor_id = v_actor_id AND operation_name = v_op_name AND batch_id = v_batch_id;
+
+  RETURN v_resp;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.admin_delete_study_material(UUID, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_delete_study_material(UUID, UUID) TO authenticated;
+ALTER FUNCTION public.admin_delete_study_material(UUID, UUID) OWNER TO netprep_definer_owner;
 
 -- Conditional Candidate B ownership (PROP-OWN-01) for Step 4 functions & triggers
 ALTER FUNCTION public.guard_submitted_test_attempt_immutability() OWNER TO netprep_definer_owner;
@@ -1592,6 +1793,79 @@ $$;
 REVOKE ALL ON FUNCTION public.admin_archive_mock(UUID, UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_archive_mock(UUID, UUID) TO authenticated;
 ALTER FUNCTION public.admin_archive_mock(UUID, UUID) OWNER TO netprep_definer_owner;
+
+-- Hardened mock answer-release policy/timestamp RPC (B3-F03 — replaces direct client mock_tests UPDATE)
+DROP FUNCTION IF EXISTS public.admin_release_mock_answers(UUID, TEXT, TIMESTAMPTZ, UUID) RESTRICT;
+CREATE OR REPLACE FUNCTION public.admin_release_mock_answers(
+  p_mock_id UUID,
+  p_answer_release_policy TEXT DEFAULT NULL,
+  p_answers_released_at TIMESTAMPTZ DEFAULT NULL,
+  p_idempotency_key UUID DEFAULT NULL
+)
+RETURNS public.mock_tests
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  v_actor_id      UUID := auth.uid();
+  v_op_name       TEXT := 'admin_release_mock_answers';
+  v_batch_id      UUID := p_idempotency_key;
+  v_payload_hash  TEXT;
+  v_claim_state   TEXT;
+  v_existing_hash TEXT;
+  v_mock          public.mock_tests%ROWTYPE;
+BEGIN
+  IF v_actor_id IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  IF p_mock_id IS NULL OR v_batch_id IS NULL THEN
+    RAISE EXCEPTION 'p_mock_id and p_idempotency_key are required' USING ERRCODE = 'NP400';
+  END IF;
+  IF p_answer_release_policy IS NOT NULL
+     AND p_answer_release_policy NOT IN ('on_submit', 'after_window', 'manual_release') THEN
+    RAISE EXCEPTION 'Invalid answer_release_policy' USING ERRCODE = 'NP400';
+  END IF;
+  IF p_answer_release_policy IS NULL AND p_answers_released_at IS NULL THEN
+    RAISE EXCEPTION 'At least one answer release field is required' USING ERRCODE = 'NP400';
+  END IF;
+
+  v_payload_hash := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(
+      p_mock_id::text || '|' || COALESCE(p_answer_release_policy, '') || '|' || COALESCE(p_answers_released_at::text, ''),
+      'UTF8'
+    )),
+    'hex'
+  );
+  INSERT INTO public.admin_rpc_idempotency (actor_id, operation_name, batch_id, payload_sha256, state, expires_at)
+  VALUES (v_actor_id, v_op_name, v_batch_id, v_payload_hash, 'in_progress', pg_catalog.clock_timestamp() + interval '7 days')
+  ON CONFLICT (actor_id, operation_name, batch_id) DO NOTHING RETURNING state INTO v_claim_state;
+  IF NOT FOUND THEN
+    SELECT state, payload_sha256 INTO v_claim_state, v_existing_hash
+    FROM public.admin_rpc_idempotency WHERE actor_id = v_actor_id AND operation_name = v_op_name AND batch_id = v_batch_id;
+    IF v_existing_hash IS DISTINCT FROM v_payload_hash THEN RAISE EXCEPTION 'Idempotency mismatch' USING ERRCODE = 'NP409'; END IF;
+    IF v_claim_state = 'completed' THEN SELECT * INTO v_mock FROM public.mock_tests WHERE id = p_mock_id; RETURN v_mock; END IF;
+    RAISE EXCEPTION 'Concurrent mock release update' USING ERRCODE = '55P03';
+  END IF;
+
+  SELECT * INTO v_mock FROM public.mock_tests WHERE id = p_mock_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Mock test not found' USING ERRCODE = 'NP400'; END IF;
+
+  UPDATE public.mock_tests
+  SET answer_release_policy = COALESCE(p_answer_release_policy, answer_release_policy),
+      answers_released_at = COALESCE(p_answers_released_at, answers_released_at)
+  WHERE id = p_mock_id
+  RETURNING * INTO v_mock;
+
+  INSERT INTO public.admin_activity_logs (actor_id, action, entity_type, entity_id, details)
+  VALUES (v_actor_id, 'update_record', 'mock_tests', p_mock_id, pg_catalog.jsonb_build_object('status', v_mock.status::text));
+
+  UPDATE public.admin_rpc_idempotency SET state = 'completed', response_jsonb = pg_catalog.jsonb_build_object('id', p_mock_id)
+  WHERE actor_id = v_actor_id AND operation_name = v_op_name AND batch_id = v_batch_id;
+  RETURN v_mock;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.admin_release_mock_answers(UUID, TEXT, TIMESTAMPTZ, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_release_mock_answers(UUID, TEXT, TIMESTAMPTZ, UUID) TO authenticated;
+ALTER FUNCTION public.admin_release_mock_answers(UUID, TEXT, TIMESTAMPTZ, UUID) OWNER TO netprep_definer_owner;
 
 DROP FUNCTION IF EXISTS public.clone_mock_test(UUID, TEXT) RESTRICT;
 CREATE OR REPLACE FUNCTION public.clone_mock_test(

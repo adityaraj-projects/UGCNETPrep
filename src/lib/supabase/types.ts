@@ -2089,12 +2089,47 @@ export interface Database {
         };
         Returns: Database['public']['Tables']['mock_tests']['Row'];
       };
+      admin_release_mock_answers: {
+        Args: {
+          p_mock_id: string;
+          p_answer_release_policy?: AnswerReleasePolicyDb | null;
+          p_answers_released_at?: string | null;
+          p_idempotency_key?: string | null;
+        };
+        Returns: Database['public']['Tables']['mock_tests']['Row'];
+      };
       clone_mock_test: {
         Args: {
           p_mock_test_id: string;
           p_new_title?: string | null;
         };
         Returns: Database['public']['Tables']['mock_tests']['Row'];
+      };
+      admin_create_question_bank: {
+        Args: {
+          p_paper_id: string;
+          p_unit_id?: string | null;
+          p_title?: string | null;
+          p_description?: string | null;
+          p_status?: ContentStatusDb;
+          p_idempotency_key?: string | null;
+        };
+        Returns: Database['public']['Tables']['question_banks']['Row'];
+      };
+      admin_save_study_material: {
+        Args: {
+          p_material_id: string | null;
+          p_payload: Json;
+          p_idempotency_key?: string | null;
+        };
+        Returns: Database['public']['Tables']['study_materials']['Row'];
+      };
+      admin_delete_study_material: {
+        Args: {
+          p_material_id: string;
+          p_idempotency_key?: string | null;
+        };
+        Returns: Json;
       };
       admin_suspend_account: {
         Args: {

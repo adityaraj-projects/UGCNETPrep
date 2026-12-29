@@ -1,6 +1,12 @@
 import { requireSupabase } from '../lib/supabase/client';
-import type { Database } from '../lib/supabase/types';
+import type { Database, Json } from '../lib/supabase/types';
 import { validateMaterialFile } from '../lib/validation';
+
+function generateIdempotencyUuid(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
 
 export type MaterialCategoryRow = Database['public']['Tables']['material_categories']['Row'];
 export type MaterialCategoryInsert = Database['public']['Tables']['material_categories']['Insert'];
@@ -51,11 +57,13 @@ export async function listStudyMaterials(options?: {
 
 export async function createStudyMaterial(payload: StudyMaterialInsert): Promise<StudyMaterialRow> {
   const client = requireSupabase();
-  const { data, error } = await client
-    .from('study_materials')
-    .insert(payload)
-    .select('*')
-    .single();
+  // created_by is omitted client-side; admin_save_study_material sets auth.uid() server-side
+  const { created_by: _ignoredActor, ...rpcPayload } = payload;
+  const { data, error } = await client.rpc('admin_save_study_material', {
+    p_material_id: null,
+    p_payload: rpcPayload as unknown as Json,
+    p_idempotency_key: generateIdempotencyUuid(),
+  });
   if (error) throw new Error(error.message);
   return data;
 }
@@ -65,28 +73,37 @@ export async function updateStudyMaterial(
   payload: StudyMaterialUpdate,
 ): Promise<StudyMaterialRow> {
   const client = requireSupabase();
-  const { data, error } = await client
-    .from('study_materials')
-    .update(payload)
-    .eq('id', id)
-    .select('*')
-    .single();
+  const { data, error } = await client.rpc('admin_save_study_material', {
+    p_material_id: id,
+    p_payload: payload as unknown as Json,
+    p_idempotency_key: generateIdempotencyUuid(),
+  });
   if (error) throw new Error(error.message);
   return data;
 }
 
 export async function deleteStudyMaterial(material: StudyMaterialRow): Promise<void> {
   const client = requireSupabase();
-  if (material.storage_path) {
+  // Delete DB row FIRST via hardened RPC so Storage cleanup failure never orphans a broken DB row (B3-F01)
+  const { data, error } = await client.rpc('admin_delete_study_material', {
+    p_material_id: material.id,
+    p_idempotency_key: generateIdempotencyUuid(),
+  });
+  if (error) throw new Error(error.message);
+
+  const deletedStoragePath =
+    (data && typeof data === 'object' && !Array.isArray(data)
+      ? (data as { storage_path?: string | null }).storage_path
+      : undefined) ?? material.storage_path;
+
+  if (deletedStoragePath) {
     const { error: storageErr } = await client.storage
       .from(STUDY_MATERIALS_BUCKET)
-      .remove([material.storage_path]);
+      .remove([deletedStoragePath]);
     if (storageErr) {
-      throw new Error(`Storage cleanup failed: ${storageErr.message}`);
+      throw new Error(`Material DB record deleted, but storage cleanup failed: ${storageErr.message}`);
     }
   }
-  const { error } = await client.from('study_materials').delete().eq('id', material.id);
-  if (error) throw new Error(error.message);
 }
 
 export async function uploadMaterialFileToStorage(

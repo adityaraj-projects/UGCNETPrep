@@ -264,8 +264,8 @@ describe('Phase 6 Mock Examination Services (mocked Supabase client)', () => {
     await expect(fetchMockAttemptReviewRpc('att-1')).rejects.toThrow(/Answer keys locked/i);
   });
 
-  it('cloneMockTestRpc clones locked mocks and updateMockTest propagates DB immutability lock error', async () => {
-    const { cloneMockTestRpc, updateMockTest } = await import('../mockTestService');
+  it('cloneMockTestRpc clones locked mocks and adminSaveMockBundleRpc propagates DB immutability lock error', async () => {
+    const { cloneMockTestRpc, adminSaveMockBundleRpc } = await import('../mockTestService');
 
     mockRpc.mockResolvedValueOnce({
       data: { id: 'mock-clone', title: 'Mock Copy', status: 'draft' },
@@ -278,39 +278,34 @@ describe('Phase 6 Mock Examination Services (mocked Supabase client)', () => {
     });
     expect(cloned.status).toBe('draft');
 
-    mockFrom.mockImplementationOnce(() => ({
-      update: () => ({
-        eq: () => ({
-          select: () => ({
-            single: () =>
-              Promise.resolve({
-                data: null,
-                error: {
-                  message:
-                    'Mock test has existing student attempts; scoring configuration is immutable. Clone this mock test instead.',
-                },
-              }),
-          }),
-        }),
-      }),
-    }));
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: {
+        message:
+          'Mock test has existing student attempts; scoring configuration is immutable. Clone this mock test instead.',
+      },
+    });
 
     await expect(
-      updateMockTest('mock-locked', {
-        exam_cycle_id: '11111111-1111-4111-8111-111111111111',
-        title: 'Edited Locked Mock',
-        test_mode: 'paper_1',
-        duration_minutes: 90,
-        total_marks: 100,
-        positive_mark: 2,
-        negative_mark: 0,
-        negative_marking_enabled: false,
-        allow_section_switching: true,
-        shuffle_questions: false,
-        use_question_level_marking: false,
-        schedule_mode: 'practice',
-        answer_release_policy: 'on_submit',
-        status: 'published',
+      adminSaveMockBundleRpc({
+        mockId: 'mock-locked',
+        mockMeta: {
+          exam_cycle_id: '11111111-1111-4111-8111-111111111111',
+          title: 'Edited Locked Mock',
+          test_mode: 'paper_1',
+          duration_minutes: 90,
+          total_marks: 100,
+          positive_mark: 2,
+          negative_mark: 0,
+          negative_marking_enabled: false,
+          allow_section_switching: true,
+          shuffle_questions: false,
+          use_question_level_marking: false,
+          schedule_mode: 'practice',
+          answer_release_policy: 'on_submit',
+          status: 'published',
+        },
+        sections: [{ title: 'Sec 1', sort_order: 1, questionIds: ['q-1'] }],
       }),
     ).rejects.toThrow(/immutable/i);
   });

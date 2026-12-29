@@ -16,8 +16,6 @@ function generateIdempotencyUuid(): string {
 }
 
 export type MockTestRow = Database['public']['Tables']['mock_tests']['Row'];
-export type MockTestInsert = Database['public']['Tables']['mock_tests']['Insert'];
-export type MockTestUpdate = Database['public']['Tables']['mock_tests']['Update'];
 export type MockTestSectionRow = Database['public']['Tables']['mock_test_sections']['Row'];
 export type MockTestQuestionRow = Database['public']['Tables']['mock_test_questions']['Row'];
 
@@ -110,85 +108,6 @@ export interface SaveMockTestPayload {
   created_by?: string | null;
 }
 
-export async function createMockTest(payload: SaveMockTestPayload): Promise<MockTestRow> {
-  const client = requireSupabase();
-  const { data, error } = await client
-    .from('mock_tests')
-    .insert({
-      exam_cycle_id: payload.exam_cycle_id,
-      exam_pattern_id: payload.exam_pattern_id || null,
-      paper_id: payload.paper_id || null,
-      subject_id: payload.subject_id || null,
-      unit_id: payload.unit_id || null,
-      topic_id: payload.topic_id || null,
-      title: payload.title,
-      description: payload.description || null,
-      instructions: payload.instructions || null,
-      test_mode: payload.test_mode,
-      duration_minutes: payload.duration_minutes,
-      total_marks: payload.total_marks,
-      positive_mark: payload.positive_mark,
-      negative_mark: payload.negative_mark,
-      negative_marking_enabled: payload.negative_marking_enabled,
-      allow_section_switching: payload.allow_section_switching,
-      shuffle_questions: payload.shuffle_questions,
-      use_question_level_marking: payload.use_question_level_marking,
-      schedule_mode: payload.schedule_mode,
-      available_from: payload.available_from || null,
-      available_until: payload.available_until || null,
-      answer_release_policy: payload.answer_release_policy,
-      answers_released_at: payload.answers_released_at || null,
-      max_attempts: payload.max_attempts ?? null,
-      status: payload.status,
-      created_by: payload.created_by ?? null,
-    })
-    .select('*')
-    .single();
-  if (error) throw new Error(error.message);
-  return data;
-}
-
-export async function updateMockTest(
-  mockTestId: string,
-  payload: Omit<SaveMockTestPayload, 'created_by'>,
-): Promise<MockTestRow> {
-  const client = requireSupabase();
-  const { data, error } = await client
-    .from('mock_tests')
-    .update({
-      exam_cycle_id: payload.exam_cycle_id,
-      exam_pattern_id: payload.exam_pattern_id || null,
-      paper_id: payload.paper_id || null,
-      subject_id: payload.subject_id || null,
-      unit_id: payload.unit_id || null,
-      topic_id: payload.topic_id || null,
-      title: payload.title,
-      description: payload.description || null,
-      instructions: payload.instructions || null,
-      test_mode: payload.test_mode,
-      duration_minutes: payload.duration_minutes,
-      total_marks: payload.total_marks,
-      positive_mark: payload.positive_mark,
-      negative_mark: payload.negative_mark,
-      negative_marking_enabled: payload.negative_marking_enabled,
-      allow_section_switching: payload.allow_section_switching,
-      shuffle_questions: payload.shuffle_questions,
-      use_question_level_marking: payload.use_question_level_marking,
-      schedule_mode: payload.schedule_mode,
-      available_from: payload.available_from || null,
-      available_until: payload.available_until || null,
-      answer_release_policy: payload.answer_release_policy,
-      answers_released_at: payload.answers_released_at || null,
-      max_attempts: payload.max_attempts ?? null,
-      status: payload.status,
-    })
-    .eq('id', mockTestId)
-    .select('*')
-    .single();
-  if (error) throw new Error(error.message);
-  return data;
-}
-
 export async function adminSaveMockBundleRpc(params: {
   mockId?: string | null;
   mockMeta: Omit<SaveMockTestPayload, 'created_by'>;
@@ -224,17 +143,8 @@ export async function updateMockTestMetadataStatus(
   },
 ): Promise<MockTestRow> {
   const client = requireSupabase();
-  if (updates.status && !updates.answer_release_policy && updates.answers_released_at === undefined) {
-    const { data, error } = await client.rpc('admin_set_mock_status', {
-      p_mock_id: mockTestId,
-      p_new_status: updates.status,
-      p_idempotency_key: generateIdempotencyUuid(),
-    });
-    if (error) throw new Error(error.message);
-    return data;
-  }
-
   let latestRow: MockTestRow | null = null;
+
   if (updates.status) {
     const { data, error } = await client.rpc('admin_set_mock_status', {
       p_mock_id: mockTestId,
@@ -245,26 +155,21 @@ export async function updateMockTestMetadataStatus(
     latestRow = data;
   }
 
-  const extraUpdates: MockTestUpdate = {};
-  if (updates.answer_release_policy !== undefined) {
-    extraUpdates.answer_release_policy = updates.answer_release_policy;
-  }
-  if (updates.answers_released_at !== undefined) {
-    extraUpdates.answers_released_at = updates.answers_released_at;
+  if (updates.answer_release_policy !== undefined || updates.answers_released_at !== undefined) {
+    const { data, error } = await client.rpc('admin_release_mock_answers', {
+      p_mock_id: mockTestId,
+      p_answer_release_policy: updates.answer_release_policy ?? null,
+      p_answers_released_at: updates.answers_released_at ?? null,
+      p_idempotency_key: generateIdempotencyUuid(),
+    });
+    if (error) throw new Error(error.message);
+    latestRow = data;
   }
 
-  if (Object.keys(extraUpdates).length === 0 && latestRow) {
-    return latestRow;
+  if (!latestRow) {
+    throw new Error('At least one metadata status or answer release field is required.');
   }
-
-  const { data, error } = await client
-    .from('mock_tests')
-    .update(extraUpdates)
-    .eq('id', mockTestId)
-    .select('*')
-    .single();
-  if (error) throw new Error(error.message);
-  return data;
+  return latestRow;
 }
 
 export async function deleteMockTest(mockTestId: string): Promise<void> {
@@ -299,75 +204,6 @@ export interface SaveMockStructureSectionInput {
   positive_mark?: number | null;
   negative_mark?: number | null;
   questionIds: string[];
-}
-
-export async function saveMockSectionsAndQuestions(
-  mockTestId: string,
-  sections: SaveMockStructureSectionInput[],
-): Promise<void> {
-  const client = requireSupabase();
-
-  // Delete prior links and sections (blocked automatically by DB trigger if attempts exist)
-  const { error: delLinksErr } = await client
-    .from('mock_test_questions')
-    .delete()
-    .eq('mock_test_id', mockTestId);
-  if (delLinksErr) throw new Error(delLinksErr.message);
-
-  const { error: delSecErr } = await client
-    .from('mock_test_sections')
-    .delete()
-    .eq('mock_test_id', mockTestId);
-  if (delSecErr) throw new Error(delSecErr.message);
-
-  if (sections.length === 0) return;
-
-  const createdSections: MockTestSectionRow[] = [];
-  for (const sec of sections) {
-    const { data: secData, error: secErr } = await client
-      .from('mock_test_sections')
-      .insert({
-        mock_test_id: mockTestId,
-        paper_id: sec.paper_id || null,
-        paper_number: sec.paper_number ?? null,
-        title: sec.title,
-        instructions: sec.instructions || null,
-        sort_order: sec.sort_order,
-        question_count: sec.questionIds.length,
-        positive_mark: sec.positive_mark ?? null,
-        negative_mark: sec.negative_mark ?? null,
-      })
-      .select('*')
-      .single();
-    if (secErr) throw new Error(secErr.message);
-    createdSections.push(secData);
-  }
-
-  let globalOrder = 1;
-  const questionInserts: Database['public']['Tables']['mock_test_questions']['Insert'][] = [];
-  const seenQuestions = new Set<string>();
-
-  for (let sIdx = 0; sIdx < sections.length; sIdx += 1) {
-    const secInput = sections[sIdx];
-    const secRow = createdSections[sIdx];
-    for (const qId of secInput.questionIds) {
-      if (seenQuestions.has(qId)) continue;
-      seenQuestions.add(qId);
-      questionInserts.push({
-        mock_test_id: mockTestId,
-        question_id: qId,
-        section_id: secRow.id,
-        section_label: secRow.title,
-        sort_order: globalOrder,
-      });
-      globalOrder += 1;
-    }
-  }
-
-  if (questionInserts.length > 0) {
-    const { error: qInsErr } = await client.from('mock_test_questions').insert(questionInserts);
-    if (qInsErr) throw new Error(qInsErr.message);
-  }
 }
 
 export async function listStudentPublishedMocks(

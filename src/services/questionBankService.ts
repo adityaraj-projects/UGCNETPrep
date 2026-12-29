@@ -46,11 +46,14 @@ export async function listQuestionBanks(): Promise<QuestionBankRow[]> {
 
 export async function createQuestionBank(payload: QuestionBankInsert): Promise<QuestionBankRow> {
   const client = requireSupabase();
-  const { data, error } = await client
-    .from('question_banks')
-    .insert(payload)
-    .select('*')
-    .single();
+  const { data, error } = await client.rpc('admin_create_question_bank', {
+    p_paper_id: payload.paper_id,
+    p_unit_id: payload.unit_id ?? null,
+    p_title: payload.title,
+    p_description: payload.description ?? null,
+    p_status: payload.status ?? 'draft',
+    p_idempotency_key: generateIdempotencyUuid(),
+  });
   if (error) throw new Error(error.message);
   return data;
 }
