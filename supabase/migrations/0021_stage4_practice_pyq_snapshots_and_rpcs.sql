@@ -1,8 +1,9 @@
 -- ============================================================================
 -- MIGRATION 0021: STAGE 4 PRACTICE/PYQ PRIVACY, SNAPSHOTS, CLASS 1/2/3 LOCKS
 --                 & RUNTIME HARDENED RPCS (V1-SEC-01 + SUPPLEMENT SEC 1)
--- Target Branch: feat/stage4-security-hardening (DRAFT IMPLEMENTATION)
--- Governance: MUST pass isolated Staging BEFORE Production.
+-- Target Branch: feat/stage4-security-hardening (OFFLINE DRAFT — NOT AUTHORIZED FOR EXECUTION)
+-- Governance: Reconciles V1-SEC-01/Companion Rev13/Supplement Rev2; isolated Staging
+--             proof (STG-G01..08) & formal Stage 3/Prod owner authorization required.
 -- ============================================================================
 -- ============================================================================
 -- STEP 3A: V1-SEC-01 Table/Column Lockdown, Snapshots & Audit Targets
@@ -448,6 +449,150 @@ AS $$
   END END;
 $$;
 REVOKE ALL ON FUNCTION public.sanitize_student_structured_answer(public.question_type, JSONB, BOOLEAN) FROM PUBLIC, anon, authenticated;
+
+-- 5-arg Submission Sanitizer & Completeness Validator (returns {"is_answered": bool, "sanitized_answer": jsonb})
+DROP FUNCTION IF EXISTS public.sanitize_student_structured_answer(public.question_type, JSONB, JSONB, TEXT[], BOOLEAN) RESTRICT;
+CREATE OR REPLACE FUNCTION public.sanitize_student_structured_answer(
+  p_question_type public.question_type,
+  p_raw JSONB,
+  p_options_snapshot JSONB,
+  p_match_right_labels TEXT[],
+  p_is_commit BOOLEAN DEFAULT FALSE
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+IMMUTABLE
+AS $$
+DECLARE
+  v_opt_labels    TEXT[] := ARRAY[]::TEXT[];
+  v_right_labels  TEXT[] := ARRAY[]::TEXT[];
+  v_sanitized     JSONB := '{}'::jsonb;
+  v_is_answered   BOOLEAN := FALSE;
+  v_lbls          TEXT[] := ARRAY[]::TEXT[];
+  v_seq           TEXT[] := ARRAY[]::TEXT[];
+  v_pairs         JSONB := '{}'::jsonb;
+  v_used_rights   TEXT[] := ARRAY[]::TEXT[];
+  v_val_txt       TEXT;
+  v_num           NUMERIC;
+  v_k             TEXT;
+  v_v             JSONB;
+  v_norm_k        TEXT;
+  v_norm_v        TEXT;
+  v_pair_cnt      INTEGER := 0;
+BEGIN
+  SELECT COALESCE(array_agg(upper(btrim(o ->> 'option_label'))), ARRAY[]::TEXT[])
+  INTO v_opt_labels
+  FROM pg_catalog.jsonb_array_elements(
+    CASE WHEN p_options_snapshot IS NOT NULL AND jsonb_typeof(p_options_snapshot) = 'array'
+         THEN p_options_snapshot ELSE '[]'::jsonb END
+  ) AS o
+  WHERE NULLIF(btrim(COALESCE(o ->> 'option_label', '')), '') IS NOT NULL;
+
+  SELECT COALESCE(array_agg(DISTINCT upper(btrim(r))), ARRAY[]::TEXT[])
+  INTO v_right_labels
+  FROM unnest(COALESCE(p_match_right_labels, ARRAY[]::TEXT[])) AS r
+  WHERE NULLIF(btrim(r), '') IS NOT NULL;
+
+  IF p_raw IS NULL OR jsonb_typeof(p_raw) <> 'object' THEN
+    IF COALESCE(p_is_commit, FALSE) THEN
+      RAISE EXCEPTION 'Submitted response must be a JSON object' USING ERRCODE = 'NP400';
+    END IF;
+    RETURN pg_catalog.jsonb_build_object('is_answered', FALSE, 'sanitized_answer', '{}'::jsonb);
+  END IF;
+
+  IF p_question_type = 'numerical' THEN
+    v_val_txt := btrim(COALESCE(p_raw ->> 'value', ''));
+    IF v_val_txt = '' THEN
+      IF COALESCE(p_is_commit, FALSE) THEN
+        RAISE EXCEPTION 'Numerical value required before commit' USING ERRCODE = 'NP400';
+      END IF;
+      RETURN pg_catalog.jsonb_build_object('is_answered', FALSE, 'sanitized_answer', '{}'::jsonb);
+    END IF;
+    IF char_length(v_val_txt) > 32 OR v_val_txt !~ '^-?([0-9]+(\.[0-9]+)?|\.[0-9]+)$' THEN
+      IF COALESCE(p_is_commit, FALSE) THEN
+        RAISE EXCEPTION 'Invalid numerical response' USING ERRCODE = 'NP400';
+      END IF;
+      RETURN pg_catalog.jsonb_build_object('is_answered', FALSE, 'sanitized_answer', '{}'::jsonb);
+    END IF;
+    BEGIN
+      v_num := v_val_txt::NUMERIC;
+    EXCEPTION WHEN numeric_value_out_of_range OR invalid_text_representation THEN
+      IF COALESCE(p_is_commit, FALSE) THEN
+        RAISE EXCEPTION 'Numerical response out of bounds' USING ERRCODE = 'NP400';
+      END IF;
+      RETURN pg_catalog.jsonb_build_object('is_answered', FALSE, 'sanitized_answer', '{}'::jsonb);
+    END;
+    v_is_answered := TRUE;
+    v_sanitized := pg_catalog.jsonb_build_object('value', v_num);
+
+  ELSIF p_question_type = 'match_following' THEN
+    IF jsonb_typeof(p_raw -> 'pairs') = 'object' THEN
+      FOR v_k, v_v IN SELECT key, value FROM pg_catalog.jsonb_each(p_raw -> 'pairs') LOOP
+        v_norm_k := upper(btrim(COALESCE(v_k, '')));
+        IF jsonb_typeof(v_v) IN ('string', 'number') THEN
+          v_norm_v := upper(btrim(v_v #>> '{}'));
+          IF v_norm_k <> '' AND v_norm_v <> ''
+             AND (cardinality(v_opt_labels) = 0 OR v_norm_k = ANY(v_opt_labels))
+             AND (cardinality(v_right_labels) = 0 OR v_norm_v = ANY(v_right_labels)) THEN
+            IF v_norm_v = ANY(v_used_rights) AND COALESCE(p_is_commit, FALSE) THEN
+              RAISE EXCEPTION 'Match pairs must map to distinct right-column choices' USING ERRCODE = 'NP400';
+            END IF;
+            v_pairs := pg_catalog.jsonb_set(v_pairs, ARRAY[v_norm_k], pg_catalog.to_jsonb(v_norm_v), true);
+            v_used_rights := array_append(v_used_rights, v_norm_v);
+            v_pair_cnt := v_pair_cnt + 1;
+          END IF;
+        END IF;
+      END LOOP;
+    END IF;
+    IF COALESCE(p_is_commit, FALSE) AND (v_pair_cnt < 2 OR v_pair_cnt <> cardinality(v_opt_labels)) THEN
+      RAISE EXCEPTION 'Complete all match pairs before commit' USING ERRCODE = 'NP400';
+    END IF;
+    v_is_answered := (v_pair_cnt > 0);
+    v_sanitized := CASE WHEN v_is_answered THEN pg_catalog.jsonb_build_object('pairs', v_pairs) ELSE '{}'::jsonb END;
+
+  ELSIF p_question_type = 'sequence_ordering' THEN
+    IF jsonb_typeof(p_raw -> 'sequence') = 'array' THEN
+      SELECT COALESCE(array_agg(s.lbl ORDER BY s.first_ord), ARRAY[]::TEXT[])
+      INTO v_seq
+      FROM (
+        SELECT upper(btrim(el)) AS lbl, MIN(ord) AS first_ord
+        FROM pg_catalog.jsonb_array_elements_text(p_raw -> 'sequence') WITH ORDINALITY AS t(el, ord)
+        WHERE NULLIF(btrim(el), '') IS NOT NULL
+          AND (cardinality(v_opt_labels) = 0 OR upper(btrim(el)) = ANY(v_opt_labels))
+        GROUP BY upper(btrim(el))
+      ) s;
+    END IF;
+    IF COALESCE(p_is_commit, FALSE) AND (cardinality(v_seq) < 2 OR cardinality(v_seq) <> cardinality(v_opt_labels)) THEN
+      RAISE EXCEPTION 'Complete full sequence ordering before commit' USING ERRCODE = 'NP400';
+    END IF;
+    v_is_answered := (cardinality(v_seq) > 0);
+    v_sanitized := CASE WHEN v_is_answered THEN pg_catalog.jsonb_build_object('sequence', pg_catalog.to_jsonb(v_seq)) ELSE '{}'::jsonb END;
+
+  ELSE
+    IF jsonb_typeof(p_raw -> 'selected_labels') = 'array' THEN
+      SELECT COALESCE(array_agg(DISTINCT upper(btrim(el)) ORDER BY upper(btrim(el))), ARRAY[]::TEXT[])
+      INTO v_lbls
+      FROM pg_catalog.jsonb_array_elements_text(p_raw -> 'selected_labels') AS el
+      WHERE NULLIF(btrim(el), '') IS NOT NULL
+        AND (cardinality(v_opt_labels) = 0 OR upper(btrim(el)) = ANY(v_opt_labels));
+    END IF;
+    IF p_question_type <> 'multiple_correct' AND cardinality(v_lbls) > 1 THEN
+      IF COALESCE(p_is_commit, FALSE) THEN
+        RAISE EXCEPTION 'Single-choice format accepts strictly one option label' USING ERRCODE = 'NP400';
+      END IF;
+      v_lbls := ARRAY[v_lbls[1]];
+    END IF;
+    IF COALESCE(p_is_commit, FALSE) AND cardinality(v_lbls) = 0 THEN
+      RAISE EXCEPTION 'Select an option before committing answer' USING ERRCODE = 'NP400';
+    END IF;
+    v_is_answered := (cardinality(v_lbls) > 0);
+    v_sanitized := CASE WHEN v_is_answered THEN pg_catalog.jsonb_build_object('selected_labels', pg_catalog.to_jsonb(v_lbls)) ELSE '{}'::jsonb END;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object('is_answered', v_is_answered, 'sanitized_answer', v_sanitized);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.sanitize_student_structured_answer(public.question_type, JSONB, JSONB, TEXT[], BOOLEAN) FROM PUBLIC, anon, authenticated;
 
 -- ============================================================================
 -- 3.3A submit_pyq_attempt(...) — Idempotent Class 3 Snapshot Capture + Frozen Grading + Reveal
@@ -992,6 +1137,7 @@ ALTER FUNCTION public.guard_practice_question_snapshot_immutability() OWNER TO n
 ALTER FUNCTION public.guard_pyq_attempt_and_snapshot_immutability() OWNER TO netprep_definer_owner;
 ALTER FUNCTION public.verify_pyq_attempt_snapshot_parity() OWNER TO netprep_definer_owner;
 ALTER FUNCTION public.get_practice_session_presentation(UUID) OWNER TO netprep_definer_owner;
+ALTER FUNCTION public.sanitize_student_structured_answer(public.question_type, JSONB, BOOLEAN) OWNER TO netprep_definer_owner;
 ALTER FUNCTION public.sanitize_student_structured_answer(public.question_type, JSONB, JSONB, TEXT[], BOOLEAN) OWNER TO netprep_definer_owner;
 ALTER FUNCTION public.submit_pyq_attempt(UUID, JSONB, UUID, INTEGER) OWNER TO netprep_definer_owner;
 ALTER FUNCTION public.get_pyq_solution(UUID, UUID) OWNER TO netprep_definer_owner;
@@ -1115,7 +1261,7 @@ SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
   v_uid UUID := auth.uid(); v_ok BOOLEAN := FALSE; v_session public.practice_sessions%ROWTYPE;
-  v_now TIMESTAMPTZ := pg_catalog.clock_timestamp(); v_remaining INTEGER; v_new_elapsed INTEGER;
+  v_now TIMESTAMPTZ; v_remaining INTEGER; v_new_elapsed INTEGER;
 BEGIN
   IF v_uid IS NULL OR p_session_id IS NULL THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
   SELECT TRUE INTO v_ok FROM public.profiles WHERE id = v_uid AND is_active = TRUE AND effective_account_state = 'active' FOR KEY SHARE;
@@ -1123,6 +1269,7 @@ BEGIN
 
   SELECT * INTO v_session FROM public.practice_sessions WHERE id = p_session_id AND user_id = v_uid FOR UPDATE;
   IF NOT FOUND OR v_session.has_question_snapshot IS NOT TRUE THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  v_now := pg_catalog.clock_timestamp();
   IF v_session.status IN ('submitted', 'expired') THEN RAISE EXCEPTION 'Terminal session (%)' , v_session.status USING ERRCODE = '42501'; END IF;
   IF v_session.status = 'paused' THEN RETURN v_session; END IF;
 
@@ -1157,7 +1304,7 @@ SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
   v_uid UUID := auth.uid(); v_ok BOOLEAN := FALSE; v_session public.practice_sessions%ROWTYPE;
-  v_now TIMESTAMPTZ := pg_catalog.clock_timestamp(); v_remaining INTEGER;
+  v_now TIMESTAMPTZ; v_remaining INTEGER;
 BEGIN
   IF v_uid IS NULL OR p_session_id IS NULL THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
   SELECT TRUE INTO v_ok FROM public.profiles WHERE id = v_uid AND is_active = TRUE AND effective_account_state = 'active' FOR KEY SHARE;
@@ -1165,6 +1312,7 @@ BEGIN
 
   SELECT * INTO v_session FROM public.practice_sessions WHERE id = p_session_id AND user_id = v_uid FOR UPDATE;
   IF NOT FOUND OR v_session.has_question_snapshot IS NOT TRUE THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  v_now := pg_catalog.clock_timestamp();
   IF v_session.status IN ('submitted', 'expired') THEN RAISE EXCEPTION 'Terminal session' USING ERRCODE = '42501'; END IF;
   IF v_session.status = 'active' THEN RETURN v_session; END IF;
 
@@ -1202,7 +1350,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
-  v_uid UUID := auth.uid(); v_ok BOOLEAN := FALSE; v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
+  v_uid UUID := auth.uid(); v_ok BOOLEAN := FALSE; v_now TIMESTAMPTZ;
   v_session public.practice_sessions%ROWTYPE; v_snap public.practice_session_question_snapshots%ROWTYPE;
   v_existing public.practice_session_answers%ROWTYPE; v_norm JSONB; v_is_answered BOOLEAN;
 BEGIN
@@ -1212,6 +1360,7 @@ BEGIN
 
   SELECT * INTO v_session FROM public.practice_sessions WHERE id = p_session_id AND user_id = v_uid FOR UPDATE;
   IF NOT FOUND OR v_session.has_question_snapshot IS NOT TRUE THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  v_now := pg_catalog.clock_timestamp();
   IF v_session.status <> 'active' THEN RAISE EXCEPTION 'Session is %', v_session.status USING ERRCODE = '42501'; END IF;
 
   IF v_session.is_timed AND v_session.expires_at IS NOT NULL AND v_now > v_session.expires_at THEN
@@ -1226,6 +1375,7 @@ BEGIN
   IF FOUND AND v_existing.is_committed THEN
     RAISE EXCEPTION 'Committed answer is immutable' USING ERRCODE = '42501';
   END IF;
+  v_now := pg_catalog.clock_timestamp();
 
   v_norm := public.sanitize_student_structured_answer(
     v_snap.question_type_snapshot, COALESCE(p_submitted_answer, '{}'::jsonb), v_snap.options_snapshot, v_snap.match_right_labels_snapshot, FALSE
@@ -1271,7 +1421,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
-  v_uid UUID := auth.uid(); v_ok BOOLEAN := FALSE; v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
+  v_uid UUID := auth.uid(); v_ok BOOLEAN := FALSE; v_now TIMESTAMPTZ;
   v_session public.practice_sessions%ROWTYPE; v_snap public.practice_session_question_snapshots%ROWTYPE;
   v_existing public.practice_session_answers%ROWTYPE; v_norm JSONB;
   v_payload_hash TEXT; v_claim TEXT; v_ex_hash TEXT; v_ex_resp JSONB;
@@ -1285,6 +1435,7 @@ BEGIN
 
   SELECT * INTO v_session FROM public.practice_sessions WHERE id = p_session_id AND user_id = v_uid FOR UPDATE;
   IF NOT FOUND OR v_session.has_question_snapshot IS NOT TRUE THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  v_now := pg_catalog.clock_timestamp();
   IF v_session.reveal_policy IS DISTINCT FROM 'immediate' THEN RAISE EXCEPTION 'Commit allowed only in immediate mode' USING ERRCODE = '42501'; END IF;
   IF v_session.status <> 'active' THEN RAISE EXCEPTION 'Session is %', v_session.status USING ERRCODE = '42501'; END IF;
   IF v_session.is_timed AND v_session.expires_at IS NOT NULL AND v_now > v_session.expires_at THEN
@@ -1311,6 +1462,7 @@ BEGIN
 
   SELECT * INTO v_existing FROM public.practice_session_answers WHERE session_id = p_session_id AND question_id = p_question_id FOR UPDATE;
   IF FOUND AND v_existing.is_committed THEN RAISE EXCEPTION 'Already committed with different key' USING ERRCODE = '42501'; END IF;
+  v_now := pg_catalog.clock_timestamp();
 
   -- is_commit = TRUE requires 100% completeness across all 9 formats
   v_norm := public.sanitize_student_structured_answer(
@@ -1368,7 +1520,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
-  v_uid UUID := auth.uid(); v_ok BOOLEAN := FALSE; v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
+  v_uid UUID := auth.uid(); v_ok BOOLEAN := FALSE; v_now TIMESTAMPTZ;
   v_session public.practice_sessions%ROWTYPE; v_snap_cnt INTEGER := 0; v_snap_sum NUMERIC(7,2) := 0;
   v_payload_hash TEXT; v_claim TEXT; v_ex_hash TEXT; v_ex_resp JSONB;
   v_rec RECORD; v_is_correct BOOLEAN; v_marks NUMERIC(6,2); v_norm JSONB; v_is_ans BOOLEAN;
@@ -1381,6 +1533,7 @@ BEGIN
 
   SELECT * INTO v_session FROM public.practice_sessions WHERE id = p_session_id AND user_id = v_uid FOR UPDATE;
   IF NOT FOUND OR v_session.has_question_snapshot IS NOT TRUE THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  v_now := pg_catalog.clock_timestamp();
 
   v_payload_hash := pg_catalog.encode(pg_catalog.digest(p_session_id::text, 'sha256'), 'hex');
   INSERT INTO public.student_rpc_idempotency (user_id, operation, idempotency_key, payload_sha256, status)

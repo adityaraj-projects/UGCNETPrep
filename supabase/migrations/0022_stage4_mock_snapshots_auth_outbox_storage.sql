@@ -1,8 +1,9 @@
 -- ============================================================================
 -- MIGRATION 0022: STAGE 4 MOCK SNAPSHOTS, RUNTIME & ADMIN MOCK RPCS, OUTBOX
 --                 WORKERS, EDGE DISPATCH NONCES & STORAGE CUTOVER (V1-SEC-03)
--- Target Branch: feat/stage4-security-hardening (DRAFT IMPLEMENTATION)
--- Governance: MUST pass isolated Staging BEFORE Production.
+-- Target Branch: feat/stage4-security-hardening (OFFLINE DRAFT — NOT AUTHORIZED FOR EXECUTION)
+-- Governance: Reconciles V1-SEC-03/Companion Rev13/PROP-WRK-01 Rev4; isolated
+--             Staging proof (STG-G01..08) & formal Stage 3/Prod approval required.
 -- ============================================================================
 -- STEP 4A: V1-SEC-03 — Complete Direct DML Lockdown, Bug-Free Per-Question
 --          Snapshot Parity Trigger (CRITICAL-01 + HIGH-06) & Review Contract
@@ -1042,7 +1043,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
-  v_uid UUID := auth.uid(); v_ok BOOLEAN := FALSE; v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
+  v_uid UUID := auth.uid(); v_ok BOOLEAN := FALSE; v_now TIMESTAMPTZ;
   v_attempt public.test_attempts%ROWTYPE; v_q_snap public.mock_attempt_question_snapshots%ROWTYPE;
   v_allow_switch BOOLEAN; v_duration_mins INTEGER; v_cur_ord INTEGER; v_tgt_ord INTEGER;
   v_norm JSONB; v_is_ans BOOLEAN;
@@ -1055,6 +1056,7 @@ BEGIN
   IF NOT FOUND OR v_attempt.historical_reconstruction_status IS DISTINCT FROM 'complete_immutable_snapshot' THEN
     RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501';
   END IF;
+  v_now := pg_catalog.clock_timestamp();
   IF v_attempt.status <> 'in_progress' THEN
     RAISE EXCEPTION 'Attempt already %', v_attempt.status USING ERRCODE = '42501';
   END IF;
@@ -1124,7 +1126,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
-  v_uid UUID := auth.uid(); v_ok BOOLEAN := FALSE; v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
+  v_uid UUID := auth.uid(); v_ok BOOLEAN := FALSE; v_now TIMESTAMPTZ;
   v_attempt public.test_attempts%ROWTYPE; v_q_cnt INTEGER := 0; v_g_cnt INTEGER := 0;
   v_duration_mins INTEGER; v_payload_hash TEXT; v_claim TEXT; v_ex_hash TEXT; v_ex_resp JSONB;
   v_rec RECORD; v_is_correct BOOLEAN; v_marks NUMERIC(6,2);
@@ -1140,6 +1142,7 @@ BEGIN
   IF NOT FOUND OR v_attempt.historical_reconstruction_status IS DISTINCT FROM 'complete_immutable_snapshot' THEN
     RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501';
   END IF;
+  v_now := pg_catalog.clock_timestamp();
 
   IF p_idempotency_key IS NOT NULL THEN
     v_payload_hash := pg_catalog.encode(pg_catalog.digest(p_attempt_id::text || '|' || COALESCE(p_auto_submit, FALSE)::text, 'sha256'), 'hex');

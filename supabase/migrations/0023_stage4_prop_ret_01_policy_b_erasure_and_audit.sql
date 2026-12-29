@@ -777,9 +777,9 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
-  v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
+  v_now TIMESTAMPTZ;
   v_log_id UUID := COALESCE(p_erasure_log_id, gen_random_uuid());
-  v_init_at TIMESTAMPTZ := COALESCE(p_initiated_at, v_now);
+  v_init_at TIMESTAMPTZ;
   v_log public.account_erasure_audit_log%ROWTYPE;
   v_prof public.profiles%ROWTYPE;
   v_epoch BIGINT;
@@ -792,6 +792,7 @@ BEGIN
   END IF;
 
   SELECT * INTO v_log FROM public.account_erasure_audit_log WHERE erasure_request_key = p_erasure_request_key FOR UPDATE;
+  v_now := pg_catalog.clock_timestamp(); -- Refresh strictly AFTER row lock
   IF FOUND THEN
     IF v_log.initiated_by_kind IS DISTINCT FROM p_caller_initiated_by_kind
        OR v_log.request_binding_hmac_sha256 IS DISTINCT FROM p_request_binding_hmac_sha256 THEN
@@ -802,6 +803,9 @@ BEGIN
         'erasure_log_id', v_log.id, 'erasure_state', v_log.erasure_state,
         'pending_auth_user_id', NULL, 'initiated_at', v_log.initiated_at
       );
+    END IF;
+    IF v_log.pending_auth_user_id IS DISTINCT FROM p_target_user_id THEN
+      RAISE EXCEPTION 'NP409_ERASURE_TARGET_MISMATCH' USING ERRCODE = 'NP409';
     END IF;
     IF v_log.worker_claim_token IS NOT NULL
        AND v_log.worker_claim_token IS DISTINCT FROM p_worker_claim_token
@@ -828,12 +832,14 @@ BEGIN
     );
   END IF;
 
+  SELECT * INTO v_prof FROM public.profiles WHERE id = p_target_user_id FOR UPDATE;
+  v_now := pg_catalog.clock_timestamp(); -- Refresh strictly AFTER profile lock
+  IF NOT FOUND THEN RAISE EXCEPTION 'Profile not found for erasure' USING ERRCODE = 'NP400'; END IF;
+
+  v_init_at := COALESCE(p_initiated_at, v_now);
   IF v_init_at < (v_now - interval '60 seconds') OR v_init_at > (v_now + interval '60 seconds') THEN
     RAISE EXCEPTION 'NP400_TIMESTAMP_OUT_OF_RANGE' USING ERRCODE = 'NP400';
   END IF;
-
-  SELECT * INTO v_prof FROM public.profiles WHERE id = p_target_user_id FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'Profile not found for erasure' USING ERRCODE = 'NP400'; END IF;
 
   -- Pure-Student Check (non-student roles & ALL privileged/creator RESTRICT actor references rejected 42501)
   SELECT EXISTS (
@@ -923,13 +929,14 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
-  v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
+  v_now TIMESTAMPTZ;
   v_log public.account_erasure_audit_log%ROWTYPE;
   v_next TEXT;
 BEGIN
   IF NOT public._is_trusted_auth_worker_context() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
   IF p_erasure_log_id IS NULL OR p_worker_claim_token IS NULL THEN RAISE EXCEPTION 'Claim token required' USING ERRCODE = 'NP400'; END IF;
   SELECT * INTO v_log FROM public.account_erasure_audit_log WHERE id = p_erasure_log_id FOR UPDATE;
+  v_now := pg_catalog.clock_timestamp(); -- Refresh strictly AFTER row lock
   IF NOT FOUND THEN RAISE EXCEPTION 'Erasure log not found' USING ERRCODE = 'NP400'; END IF;
   IF v_log.worker_claim_token IS DISTINCT FROM p_worker_claim_token OR v_log.lease_expires_at < v_now THEN
     RAISE EXCEPTION 'NP409_STALE_OR_EXPIRED_CLAIM' USING ERRCODE = 'NP409';
@@ -961,7 +968,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
-  v_now TIMESTAMPTZ := pg_catalog.clock_timestamp();
+  v_now TIMESTAMPTZ;
   v_xid xid8 := pg_catalog.pg_current_xact_id();
   v_log public.account_erasure_audit_log%ROWTYPE;
   v_lock_ok BOOLEAN := FALSE;
@@ -981,6 +988,7 @@ BEGIN
   IF NOT public._is_trusted_auth_worker_context() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
   IF p_erasure_log_id IS NULL OR p_worker_claim_token IS NULL THEN RAISE EXCEPTION 'Claim token required' USING ERRCODE = 'NP400'; END IF;
   SELECT * INTO v_log FROM public.account_erasure_audit_log WHERE id = p_erasure_log_id FOR UPDATE;
+  v_now := pg_catalog.clock_timestamp(); -- Refresh strictly AFTER row lock
   IF NOT FOUND THEN RAISE EXCEPTION 'Erasure log not found' USING ERRCODE = 'NP400'; END IF;
   IF v_log.erasure_state = 'auth_deleted' THEN
     RETURN pg_catalog.jsonb_build_object('erasure_log_id', v_log.id, 'already_purged', TRUE, 'erasure_state', v_log.erasure_state);
@@ -1152,11 +1160,12 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
-DECLARE v_now TIMESTAMPTZ := pg_catalog.clock_timestamp(); v_log public.account_erasure_audit_log%ROWTYPE;
+DECLARE v_now TIMESTAMPTZ; v_log public.account_erasure_audit_log%ROWTYPE;
 BEGIN
   IF NOT public._is_trusted_auth_worker_context() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
   IF p_erasure_log_id IS NULL OR p_worker_claim_token IS NULL THEN RAISE EXCEPTION 'Claim token required' USING ERRCODE = 'NP400'; END IF;
   SELECT * INTO v_log FROM public.account_erasure_audit_log WHERE id = p_erasure_log_id FOR UPDATE;
+  v_now := pg_catalog.clock_timestamp(); -- Refresh strictly AFTER row lock
   IF NOT FOUND THEN RAISE EXCEPTION 'Erasure log not found' USING ERRCODE = 'NP400'; END IF;
   IF v_log.erasure_state = 'auth_deleted' THEN
     RAISE EXCEPTION 'NP409_ERASURE_ALREADY_FINALIZED' USING ERRCODE = 'NP409';
