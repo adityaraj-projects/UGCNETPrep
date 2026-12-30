@@ -382,6 +382,7 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
 ALTER FUNCTION public.handle_new_user() OWNER TO netprep_definer_owner;
 
 -- 7. FAIL-CLOSED ACTIVE HELPER & NON-RECURSIVE RBAC FUNCTIONS + POLICIES
@@ -416,6 +417,8 @@ AS $$
     public.is_account_active() AND EXISTS (SELECT 1 FROM public.user_roles ur WHERE ur.user_id = auth.uid() AND ur.role = target_role)
   ) END;
 $$;
+REVOKE ALL ON FUNCTION public.has_role(public.app_role) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.has_role(public.app_role) TO authenticated;
 ALTER FUNCTION public.has_role(public.app_role) OWNER TO netprep_definer_owner;
 
 CREATE OR REPLACE FUNCTION public.is_admin()
@@ -431,6 +434,8 @@ AS $$
     )
   ) END;
 $$;
+REVOKE ALL ON FUNCTION public.is_admin() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_admin() TO authenticated;
 ALTER FUNCTION public.is_admin() OWNER TO netprep_definer_owner;
 
 CREATE OR REPLACE FUNCTION public.is_super_admin()
@@ -440,6 +445,8 @@ STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$ SELECT public.has_role('super_admin'::public.app_role); $$;
+REVOKE ALL ON FUNCTION public.is_super_admin() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_super_admin() TO authenticated;
 ALTER FUNCTION public.is_super_admin() OWNER TO netprep_definer_owner;
 
 -- S2-REM-01 Hardened assign_user_role
@@ -612,6 +619,7 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+REVOKE ALL ON FUNCTION public.guard_profile_protected_columns() FROM PUBLIC, anon, authenticated;
 ALTER FUNCTION public.guard_profile_protected_columns() OWNER TO netprep_definer_owner;
 
 CREATE TRIGGER trg_01_guard_profile_protected_columns BEFORE UPDATE ON public.profiles

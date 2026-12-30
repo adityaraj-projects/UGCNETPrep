@@ -1442,17 +1442,32 @@ REVOKE ALL ON FUNCTION public.system_confirm_material_storage_cleanup(UUID, UUID
 GRANT EXECUTE ON FUNCTION public.system_confirm_material_storage_cleanup(UUID, UUID, TEXT, TEXT) TO service_role;
 ALTER FUNCTION public.system_confirm_material_storage_cleanup(UUID, UUID, TEXT, TEXT) OWNER TO netprep_definer_owner;
 
--- Conditional Candidate B ownership (PROP-OWN-01) for Step 4 functions & triggers
+-- Conditional Candidate B ownership & fail-closed trigger ACLs (PROP-OWN-01 + H-05)
+REVOKE ALL ON FUNCTION public.guard_submitted_test_attempt_immutability() FROM PUBLIC, anon, authenticated;
 ALTER FUNCTION public.guard_submitted_test_attempt_immutability() OWNER TO netprep_definer_owner;
+REVOKE ALL ON FUNCTION public.guard_test_answer_immutability() FROM PUBLIC, anon, authenticated;
 ALTER FUNCTION public.guard_test_answer_immutability() OWNER TO netprep_definer_owner;
+REVOKE ALL ON FUNCTION public.guard_mock_attempt_snapshot_immutability() FROM PUBLIC, anon, authenticated;
 ALTER FUNCTION public.guard_mock_attempt_snapshot_immutability() OWNER TO netprep_definer_owner;
+REVOKE ALL ON FUNCTION public.verify_test_attempt_snapshot_parity() FROM PUBLIC, anon, authenticated;
 ALTER FUNCTION public.verify_test_attempt_snapshot_parity() OWNER TO netprep_definer_owner;
 ALTER FUNCTION public.start_mock_attempt(UUID, UUID) OWNER TO netprep_definer_owner;
 ALTER FUNCTION public.get_mock_attempt_presentation(UUID) OWNER TO netprep_definer_owner;
 ALTER FUNCTION public.get_mock_attempt_review(UUID) OWNER TO netprep_definer_owner;
+REVOKE ALL ON FUNCTION public.guard_account_auth_sync_locks() FROM PUBLIC, anon, authenticated;
 ALTER FUNCTION public.guard_account_auth_sync_locks() OWNER TO netprep_definer_owner;
+REVOKE ALL ON FUNCTION public.guard_outbox_original_event_immutability() FROM PUBLIC, anon, authenticated;
 ALTER FUNCTION public.guard_outbox_original_event_immutability() OWNER TO netprep_definer_owner;
+REVOKE ALL ON FUNCTION public.guard_delivery_attempts_append_only() FROM PUBLIC, anon, authenticated;
 ALTER FUNCTION public.guard_delivery_attempts_append_only() OWNER TO netprep_definer_owner;
+
+-- H-05 Hardening of 0016 legacy SECURITY DEFINER mock immutability trigger functions
+ALTER FUNCTION public.guard_mock_test_immutability() SET search_path = pg_catalog, public, pg_temp;
+REVOKE ALL ON FUNCTION public.guard_mock_test_immutability() FROM PUBLIC, anon, authenticated;
+ALTER FUNCTION public.guard_mock_test_immutability() OWNER TO netprep_definer_owner;
+ALTER FUNCTION public.guard_mock_child_immutability() SET search_path = pg_catalog, public, pg_temp;
+REVOKE ALL ON FUNCTION public.guard_mock_child_immutability() FROM PUBLIC, anon, authenticated;
+ALTER FUNCTION public.guard_mock_child_immutability() OWNER TO netprep_definer_owner;
 -- Drop 0018:69 (9-arg) & 0018:179 (2-arg) overloads so start_mock_attempt()'s submit_mock_attempt(id, TRUE) never collides!
 DROP FUNCTION IF EXISTS public.save_mock_answer(UUID, UUID, JSONB, BOOLEAN, BOOLEAN, BOOLEAN, INTEGER, UUID, INTEGER) RESTRICT;
 DROP FUNCTION IF EXISTS public.save_mock_answer(UUID, UUID, JSONB, BOOLEAN, BOOLEAN, INTEGER, UUID, INTEGER) RESTRICT;
