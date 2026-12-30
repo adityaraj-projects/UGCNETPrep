@@ -987,12 +987,12 @@ export function StudentPracticeSessionPage() {
                     inRevisionList: !(bm?.in_revision_list ?? false),
                   })
                 }
-                onSavePersonalNote={(note) =>
-                  bookmarkMutation.mutate({
+                onSavePersonalNote={async (note) => {
+                  await bookmarkMutation.mutateAsync({
                     questionId: activeQuestion.id,
                     personalNote: note,
-                  })
-                }
+                  });
+                }}
                 reviewItem={reviewItem}
                 evaluationStatus={evaluationStatus}
                 isLocked={isSubmitted || isPaused}

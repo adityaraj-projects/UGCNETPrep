@@ -129,7 +129,7 @@ describe('Stage 4 Batch 4 UI security & correctness fixes', () => {
     vi.clearAllMocks();
   });
 
-  it('B4-F03: keeps per-question personal note drafts isolated across question switches without losing edits', () => {
+  it('B4-F03: keeps per-question personal note drafts isolated across question switches and preserves draft on save failure', async () => {
     const baseQ = {
       paper_id: 'paper-1',
       subject_id: null,
@@ -148,7 +148,7 @@ describe('Stage 4 Batch 4 UI security & correctness fixes', () => {
       options: [{ id: 'o1', question_id: 'q1', option_label: 'A', option_text: 'Opt A', sort_order: 1 }],
     } as Omit<SafePracticeQuestion, 'id' | 'stem'>;
 
-    const onSave = vi.fn();
+    const onSave = vi.fn().mockResolvedValue(undefined);
     const { rerender } = render(
       wrap(
         <PracticeQuestionCard
@@ -204,9 +204,12 @@ describe('Stage 4 Batch 4 UI security & correctness fixes', () => {
       'Saved Q2',
     );
     fireEvent.click(screen.getByRole('button', { name: /save note/i }));
-    expect(onSave).toHaveBeenCalledWith('Saved Q2');
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith('Saved Q2');
+    });
 
-    // Switching back to Q1 preserves its unsaved draft
+    // Switching back to Q1 preserves its unsaved draft; failed save retains draft and renders error
+    onSave.mockRejectedValueOnce(new Error('Network offline while saving note'));
     rerender(
       wrap(
         <PracticeQuestionCard
@@ -229,6 +232,12 @@ describe('Stage 4 Batch 4 UI security & correctness fixes', () => {
         />,
       ),
     );
+    expect((screen.getByPlaceholderText(/Write a mnemonic/i) as HTMLTextAreaElement).value).toBe(
+      'Unsaved Q1 Edit',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /save note/i }));
+    await screen.findByText(/Network offline while saving note/i);
     expect((screen.getByPlaceholderText(/Write a mnemonic/i) as HTMLTextAreaElement).value).toBe(
       'Unsaved Q1 Edit',
     );

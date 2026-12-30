@@ -49,7 +49,7 @@ interface PracticeQuestionCardProps {
   onToggleBookmark: () => void;
   onToggleDifficult: () => void;
   onToggleRevision: () => void;
-  onSavePersonalNote: (note: string) => void;
+  onSavePersonalNote: (note: string) => Promise<unknown> | void;
   reviewItem?: PracticeReviewItem | null;
   evaluationStatus?: {
     isCorrect: boolean | null;
@@ -115,12 +115,16 @@ export function PracticeQuestionCard({
   const [showSecondaryStem, setShowSecondaryStem] = useState(false);
   const [showNoteEditor, setShowNoteEditor] = useState(false);
   const [noteDraftsByQuestion, setNoteDraftsByQuestion] = useState<Record<string, string>>({});
+  const [savingNoteQuestionId, setSavingNoteQuestionId] = useState<string | null>(null);
+  const [noteErrorByQuestion, setNoteErrorByQuestion] = useState<Record<string, string>>({});
 
   const hasUnsavedNoteDraft = Object.prototype.hasOwnProperty.call(
     noteDraftsByQuestion,
     question.id,
   );
   const noteDraft = hasUnsavedNoteDraft ? noteDraftsByQuestion[question.id] : personalNote;
+  const noteError = noteErrorByQuestion[question.id] ?? null;
+  const isSavingNote = savingNoteQuestionId === question.id;
 
   const selectedLabels = value.selected_labels ?? [];
   const matchPairs = value.pairs ?? {};
@@ -548,18 +552,46 @@ export function PracticeQuestionCard({
                 type="button"
                 size="sm"
                 className="shrink-0 self-end"
-                onClick={() => {
-                  onSavePersonalNote(noteDraft);
-                  setNoteDraftsByQuestion((prev) => {
+                disabled={isSavingNote}
+                onClick={async () => {
+                  const targetQuestionId = question.id;
+                  const textToSave = noteDraft;
+                  setSavingNoteQuestionId(targetQuestionId);
+                  setNoteErrorByQuestion((prev) => {
                     const next = { ...prev };
-                    delete next[question.id];
+                    delete next[targetQuestionId];
                     return next;
                   });
+                  try {
+                    await onSavePersonalNote(textToSave);
+                    setNoteDraftsByQuestion((prev) => {
+                      if (
+                        Object.prototype.hasOwnProperty.call(prev, targetQuestionId) &&
+                        prev[targetQuestionId] !== textToSave
+                      ) {
+                        return prev;
+                      }
+                      const next = { ...prev };
+                      delete next[targetQuestionId];
+                      return next;
+                    });
+                  } catch (err) {
+                    const msg =
+                      err instanceof Error ? err.message : 'Failed to save personal note.';
+                    setNoteErrorByQuestion((prev) => ({ ...prev, [targetQuestionId]: msg }));
+                  } finally {
+                    setSavingNoteQuestionId((cur) => (cur === targetQuestionId ? null : cur));
+                  }
                 }}
               >
-                Save Note
+                {isSavingNote ? 'Saving...' : 'Save Note'}
               </Button>
             </div>
+            {noteError && (
+              <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">
+                {noteError}
+              </p>
+            )}
           </div>
         )}
 
