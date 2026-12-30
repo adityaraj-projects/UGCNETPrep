@@ -12,7 +12,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DemoDataNotice } from '../../components/common/DemoDataNotice';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -162,8 +162,15 @@ export function StudentResourcesPage() {
   const readingMap = new Map((readingQuery.data ?? []).map((r) => [r.material_id, r]));
   const bookmarkSet = new Set((bookmarksQuery.data ?? []).map((b) => b.material_id));
   const videoProgressMap = new Map((videoProgressQuery.data ?? []).map((v) => [v.video_id, v]));
+  const activeMaterialRequestRef = useRef<{ requestId: number; materialId: string | null }>({
+    requestId: 0,
+    materialId: null,
+  });
 
   const handleOpenMaterial = async (material: StudyMaterialRow) => {
+    const requestId = activeMaterialRequestRef.current.requestId + 1;
+    activeMaterialRequestRef.current = { requestId, materialId: material.id };
+
     setActiveMaterial(material);
     setViewerError(null);
     setSignedViewerUrl(null);
@@ -183,8 +190,20 @@ export function StudentResourcesPage() {
       if (material.storage_path) {
         try {
           const url = await createSignedMaterialUrl(material.id, 300);
+          if (
+            activeMaterialRequestRef.current.requestId !== requestId ||
+            activeMaterialRequestRef.current.materialId !== material.id
+          ) {
+            return;
+          }
           setSignedViewerUrl(url);
         } catch (err) {
+          if (
+            activeMaterialRequestRef.current.requestId !== requestId ||
+            activeMaterialRequestRef.current.materialId !== material.id
+          ) {
+            return;
+          }
           setViewerError(err instanceof Error ? err.message : 'Unable to generate signed URL');
         }
       } else if (material.external_url) {
@@ -565,7 +584,15 @@ export function StudentResourcesPage() {
       <Dialog
         open={Boolean(activeMaterial)}
         onOpenChange={(open) => {
-          if (!open) setActiveMaterial(null);
+          if (!open) {
+            activeMaterialRequestRef.current = {
+              requestId: activeMaterialRequestRef.current.requestId + 1,
+              materialId: null,
+            };
+            setActiveMaterial(null);
+            setSignedViewerUrl(null);
+            setViewerError(null);
+          }
         }}
       >
         <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto">

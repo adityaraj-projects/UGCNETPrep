@@ -392,10 +392,13 @@ describe('Stage 4 Frontend Cutover Security Contracts', () => {
     };
 
     await expect(deleteStudyMaterial(retryRow)).rejects.toThrow(/Temporary storage 503/);
-    const firstKey = (mockRpc.mock.calls[0]?.[1] as { p_idempotency_key: string }).p_idempotency_key;
+    const firstArgs = mockRpc.mock.calls[0]?.[1] as { p_idempotency_key: string } | undefined;
+    const firstKey = firstArgs?.p_idempotency_key;
 
     await expect(deleteStudyMaterial(retryRow)).resolves.toBeUndefined();
-    const secondKey = (mockRpc.mock.calls[1]?.[1] as { p_idempotency_key: string }).p_idempotency_key;
+    const secondArgs = mockRpc.mock.calls[1]?.[1] as { p_idempotency_key: string } | undefined;
+    const secondKey = secondArgs?.p_idempotency_key;
+    expect(firstKey).toBeTruthy();
     expect(secondKey).toBe(firstKey);
     expect(mockRpc).toHaveBeenCalledWith('admin_complete_material_storage_cleanup', {
       p_cleanup_queue_id: 'queue-1',

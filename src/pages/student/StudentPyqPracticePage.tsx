@@ -92,7 +92,11 @@ export function StudentPyqPracticePage() {
 
       let payload: Json;
       if (qType === 'numerical') {
-        payload = { value: Number(numericalInput[qId] ?? '') };
+        const raw = (numericalInput[qId] ?? '').trim();
+        if (raw.length === 0 || !Number.isFinite(Number(raw))) {
+          throw new Error('Please enter a valid numerical answer before submitting.');
+        }
+        payload = { value: Number(raw) };
       } else if (qType === 'sequence_ordering') {
         const seq = (sequenceInput[qId] ?? '')
           .split(/[,\s]+/)
@@ -515,7 +519,12 @@ export function StudentPyqPracticePage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
                           size="sm"
-                          disabled={submitMutation.isPending}
+                          disabled={
+                            submitMutation.isPending ||
+                            (qType === 'numerical' &&
+                              ((numericalInput[qId] ?? '').trim().length === 0 ||
+                                !Number.isFinite(Number((numericalInput[qId] ?? '').trim()))))
+                          }
                           onClick={() => submitMutation.mutate(record)}
                         >
                           <Send className="h-3.5 w-3.5" />

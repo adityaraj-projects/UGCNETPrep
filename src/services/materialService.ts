@@ -152,9 +152,15 @@ export async function deleteStudyMaterial(material: StudyMaterialRow): Promise<v
       throw new Error(`Material DB record deleted, but storage cleanup failed: ${storageErr.message}`);
     }
     if (cleanupQueueId) {
-      await client.rpc('admin_complete_material_storage_cleanup', {
+      const { error: completeErr } = await client.rpc('admin_complete_material_storage_cleanup', {
         p_cleanup_queue_id: cleanupQueueId,
       });
+      if (completeErr) {
+        console.warn(
+          'Material deleted and storage object removed, but cleanup queue status update failed:',
+          completeErr.message,
+        );
+      }
     }
   }
 

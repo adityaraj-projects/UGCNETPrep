@@ -114,7 +114,13 @@ export function PracticeQuestionCard({
 }: PracticeQuestionCardProps) {
   const [showSecondaryStem, setShowSecondaryStem] = useState(false);
   const [showNoteEditor, setShowNoteEditor] = useState(false);
-  const [noteDraft, setNoteDraft] = useState(personalNote);
+  const [noteDraftsByQuestion, setNoteDraftsByQuestion] = useState<Record<string, string>>({});
+
+  const hasUnsavedNoteDraft = Object.prototype.hasOwnProperty.call(
+    noteDraftsByQuestion,
+    question.id,
+  );
+  const noteDraft = hasUnsavedNoteDraft ? noteDraftsByQuestion[question.id] : personalNote;
 
   const selectedLabels = value.selected_labels ?? [];
   const matchPairs = value.pairs ?? {};
@@ -517,14 +523,24 @@ export function PracticeQuestionCard({
         {/* Personal Note Drawer */}
         {showNoteEditor && (
           <div className="rounded-lg border border-amber-200 bg-amber-50/50 p-3 dark:border-amber-900/50 dark:bg-amber-950/20">
-            <label className="mb-1.5 block text-xs font-semibold text-amber-900 dark:text-amber-200">
-              Personal Revision Note (Private)
-            </label>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="block text-xs font-semibold text-amber-900 dark:text-amber-200">
+                Personal Revision Note (Private)
+              </label>
+              {hasUnsavedNoteDraft && noteDraft !== personalNote && (
+                <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                  Unsaved draft
+                </span>
+              )}
+            </div>
             <div className="flex flex-col gap-2 sm:flex-row">
               <textarea
                 rows={2}
                 value={noteDraft}
-                onChange={(e) => setNoteDraft(e.target.value)}
+                onChange={(e) => {
+                  const nextText = e.target.value;
+                  setNoteDraftsByQuestion((prev) => ({ ...prev, [question.id]: nextText }));
+                }}
                 placeholder="Write a mnemonic, key formula, or mistake takeaway..."
                 className="w-full rounded-md border border-amber-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none dark:border-amber-800 dark:bg-slate-900 dark:text-slate-100"
               />
@@ -532,7 +548,14 @@ export function PracticeQuestionCard({
                 type="button"
                 size="sm"
                 className="shrink-0 self-end"
-                onClick={() => onSavePersonalNote(noteDraft)}
+                onClick={() => {
+                  onSavePersonalNote(noteDraft);
+                  setNoteDraftsByQuestion((prev) => {
+                    const next = { ...prev };
+                    delete next[question.id];
+                    return next;
+                  });
+                }}
               >
                 Save Note
               </Button>

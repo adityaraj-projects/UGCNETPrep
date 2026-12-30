@@ -319,6 +319,7 @@ export function StudentPracticeSessionPage() {
   const flushAllPendingDrafts = useCallback(async (): Promise<{
     failedTransient: number;
     fatalError: string | null;
+    expired?: boolean;
   }> => {
     // Cancel all queued debounce timers before immediate flush
     for (const timerId of autosaveTimersRef.current.values()) {
@@ -332,19 +333,29 @@ export function StudentPracticeSessionPage() {
     const qById = new Map(questions.map((q) => [q.id, q]));
     let failedTransient = 0;
     let fatalError: string | null = null;
+    let expiredDetected = false;
 
     await Promise.all(
       unsynced.map(async ({ questionId, entry }) => {
         const q = qById.get(questionId);
         if (!q) return;
         try {
-          await savePracticeAnswerRpc({
+          const res = await savePracticeAnswerRpc({
             sessionId,
             questionId,
             submittedAnswer: entry.answer as unknown as Json,
             isMarkedForReview: entry.isMarkedForReview,
             responseTimeSeconds: 0,
           });
+          if (
+            res &&
+            typeof res === 'object' &&
+            !Array.isArray(res) &&
+            (res as Record<string, unknown>).expired === true
+          ) {
+            expiredDetected = true;
+            return;
+          }
           markLocalDraftSynced(storageKey, questionId, entry.seq);
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Sync failed';
@@ -356,6 +367,17 @@ export function StudentPracticeSessionPage() {
         }
       }),
     );
+
+    if (expiredDetected) {
+      await queryClient.invalidateQueries({ queryKey: ['student', 'practice_session', sessionId] });
+      setSaveStatus('error');
+      setErrorMsg('Practice session expired before pending drafts could be synced.');
+      return {
+        failedTransient,
+        fatalError: fatalError ?? 'Practice session expired',
+        expired: true,
+      };
+    }
 
     if (failedTransient === 0 && !fatalError) {
       setSaveStatus('saved');
@@ -467,7 +489,21 @@ export function StudentPracticeSessionPage() {
 
   const pauseMutation = useMutation({
     mutationFn: async () => {
-      await flushAllPendingDrafts();
+      setErrorMsg(null);
+      const { failedTransient, fatalError, expired } = await flushAllPendingDrafts();
+      if (expired) {
+        throw new Error(
+          'Practice session expired while syncing answers; unsynced drafts remain saved locally.',
+        );
+      }
+      if (fatalError) {
+        throw new Error(fatalError);
+      }
+      if (failedTransient > 0) {
+        throw new Error(
+          `${failedTransient} response(s) remain unsynced in local recovery storage. Reconnect before pausing.`,
+        );
+      }
       return pausePracticeSession(sessionId);
     },
     onSuccess: async () => {

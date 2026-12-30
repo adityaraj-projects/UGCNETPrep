@@ -326,6 +326,7 @@ export function StudentMockSimulatorPage() {
   const flushAllPendingDrafts = useCallback(async (): Promise<{
     failedTransient: number;
     fatalError: string | null;
+    expired?: boolean;
   }> => {
     for (const timerId of autosaveTimersRef.current.values()) {
       window.clearTimeout(timerId);
@@ -338,13 +339,14 @@ export function StudentMockSimulatorPage() {
     const qById = new Map(questions.map((q, idx) => [q.id, { q, idx }]));
     let failedTransient = 0;
     let fatalError: string | null = null;
+    let expiredDetected = false;
 
     await Promise.all(
       unsynced.map(async ({ questionId, entry }) => {
         const match = qById.get(questionId);
         if (!match) return;
         try {
-          await saveMockAnswerRpc({
+          const res = await saveMockAnswerRpc({
             attemptId,
             questionId,
             submittedAnswer: entry.answer as unknown as Json,
@@ -354,6 +356,15 @@ export function StudentMockSimulatorPage() {
             currentSectionId: match.q.section_id,
             currentQuestionIndex: match.idx,
           });
+          if (
+            res &&
+            typeof res === 'object' &&
+            !Array.isArray(res) &&
+            (res as Record<string, unknown>).expired_attempt_auto_submitted === true
+          ) {
+            expiredDetected = true;
+            return;
+          }
           markLocalDraftSynced(storageKey, questionId, entry.seq);
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Sync failed';
@@ -362,6 +373,20 @@ export function StudentMockSimulatorPage() {
         }
       }),
     );
+
+    if (expiredDetected) {
+      await queryClient.invalidateQueries({ queryKey: ['student', 'mock_attempt', attemptId] });
+      await queryClient.invalidateQueries({
+        queryKey: ['student', 'mock_attempt_review', attemptId],
+      });
+      setSaveStatus('error');
+      setErrorMsg('Mock test time expired; pending drafts were reconciled against server submission.');
+      return {
+        failedTransient,
+        fatalError: fatalError ?? 'Attempt time expired',
+        expired: true,
+      };
+    }
 
     if (failedTransient === 0 && !fatalError) {
       setSaveStatus('saved');
