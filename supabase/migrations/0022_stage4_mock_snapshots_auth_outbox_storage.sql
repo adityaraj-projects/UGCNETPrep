@@ -1049,7 +1049,8 @@ CREATE TABLE IF NOT EXISTS public.study_material_storage_cleanup_queue (
   CONSTRAINT chk_cleanup_lease_pair CHECK (
     (status = 'processing' AND worker_claim_token IS NOT NULL AND lease_expires_at IS NOT NULL)
     OR (status <> 'processing' AND worker_claim_token IS NULL AND lease_expires_at IS NULL)
-  )
+  ),
+  CONSTRAINT chk_cleanup_attempt_bounds CHECK (attempt_count >= 0 AND attempt_count <= max_attempts)
 );
 CREATE INDEX IF NOT EXISTS idx_material_cleanup_queue_due
   ON public.study_material_storage_cleanup_queue (status, next_attempt_at, created_at)
@@ -1235,8 +1236,16 @@ BEGIN
   DELETE FROM public.study_materials WHERE id = p_material_id;
 
   IF NULLIF(btrim(COALESCE(v_mat.storage_path, '')), '') IS NOT NULL THEN
-    INSERT INTO public.study_material_storage_cleanup_queue (material_id, bucket_id, storage_path, status)
-    VALUES (p_material_id, 'study-materials', v_mat.storage_path, 'pending')
+    INSERT INTO public.study_material_storage_cleanup_queue (
+      material_id, bucket_id, storage_path, status, next_attempt_at
+    )
+    VALUES (
+      p_material_id,
+      'study-materials',
+      v_mat.storage_path,
+      'pending',
+      pg_catalog.clock_timestamp() + interval '30 seconds'
+    )
     RETURNING id INTO v_cleanup_id;
   END IF;
 
@@ -1262,33 +1271,9 @@ REVOKE ALL ON FUNCTION public.admin_delete_study_material(UUID, UUID) FROM PUBLI
 GRANT EXECUTE ON FUNCTION public.admin_delete_study_material(UUID, UUID) TO authenticated;
 ALTER FUNCTION public.admin_delete_study_material(UUID, UUID) OWNER TO netprep_definer_owner;
 
+-- Remove unauthenticated-proof client completion bypass (B3-F01-C): ONLY the trusted server-side
+-- storage-cleanup-worker RPC (system_confirm_material_storage_cleanup) may mark Storage deletions completed.
 DROP FUNCTION IF EXISTS public.admin_complete_material_storage_cleanup(UUID) RESTRICT;
-CREATE OR REPLACE FUNCTION public.admin_complete_material_storage_cleanup(
-  p_cleanup_queue_id UUID
-)
-RETURNS BOOLEAN
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
-AS $$
-BEGIN
-  IF auth.uid() IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
-  IF p_cleanup_queue_id IS NULL THEN RAISE EXCEPTION 'p_cleanup_queue_id required' USING ERRCODE = 'NP400'; END IF;
-
-  UPDATE public.study_material_storage_cleanup_queue
-  SET status = 'completed',
-      worker_claim_token = NULL,
-      lease_expires_at = NULL,
-      last_error = NULL,
-      completed_at = COALESCE(completed_at, pg_catalog.clock_timestamp())
-  WHERE id = p_cleanup_queue_id;
-
-  RETURN FOUND;
-END;
-$$;
-REVOKE ALL ON FUNCTION public.admin_complete_material_storage_cleanup(UUID) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.admin_complete_material_storage_cleanup(UUID) TO authenticated;
-ALTER FUNCTION public.admin_complete_material_storage_cleanup(UUID) OWNER TO netprep_definer_owner;
 
 -- Trusted worker RPCs for abandoned B3-F01 storage cleanup jobs (PROP-WRK-01 Rev 4 Path A)
 DROP FUNCTION IF EXISTS public.system_claim_material_storage_cleanups(UUID, INTEGER, INTEGER) RESTRICT;
@@ -1319,12 +1304,35 @@ BEGIN
 
   v_now := pg_catalog.clock_timestamp();
 
+  -- B3-F01-B: Dead-letter abandoned expired-lease jobs that already exhausted max_attempts
+  WITH exhausted AS (
+    SELECT q.id
+    FROM public.study_material_storage_cleanup_queue q
+    WHERE q.status = 'processing'
+      AND q.lease_expires_at < v_now
+      AND q.attempt_count >= q.max_attempts
+    ORDER BY q.created_at ASC, q.id ASC
+    FOR UPDATE OF q SKIP LOCKED
+  )
+  UPDATE public.study_material_storage_cleanup_queue q
+  SET status = 'dead_letter',
+      worker_claim_token = NULL,
+      lease_expires_at = NULL,
+      last_error = COALESCE(q.last_error, 'ABANDONED_LEASE_MAX_ATTEMPTS')
+  FROM exhausted
+  WHERE q.id = exhausted.id;
+
+  -- B3-F01-B: Increment attempt_count strictly ON CLAIM (both pending and abandoned expired leases)
+  -- so repeated worker crashes consume retry budget without double-counting inside confirmation.
   RETURN QUERY
   WITH due AS (
     SELECT q.id
     FROM public.study_material_storage_cleanup_queue q
-    WHERE (q.status = 'pending' AND q.next_attempt_at <= v_now)
-       OR (q.status = 'processing' AND q.lease_expires_at < v_now)
+    WHERE q.attempt_count < q.max_attempts
+      AND (
+        (q.status = 'pending' AND q.next_attempt_at <= v_now)
+        OR (q.status = 'processing' AND q.lease_expires_at < v_now)
+      )
     ORDER BY q.created_at ASC, q.id ASC
     FOR UPDATE OF q SKIP LOCKED
     LIMIT v_lim
@@ -1332,6 +1340,7 @@ BEGIN
   upd AS (
     UPDATE public.study_material_storage_cleanup_queue q
     SET status = 'processing',
+        attempt_count = q.attempt_count + 1,
         worker_claim_token = p_worker_claim_token,
         lease_expires_at = pg_catalog.clock_timestamp() + pg_catalog.make_interval(secs => v_lease_sec)
     FROM due
@@ -1358,11 +1367,10 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
-  v_now           TIMESTAMPTZ;
-  v_row           public.study_material_storage_cleanup_queue%ROWTYPE;
-  v_next_attempts INTEGER;
-  v_final_status  TEXT;
-  v_backoff_sec   INTEGER;
+  v_now          TIMESTAMPTZ;
+  v_row          public.study_material_storage_cleanup_queue%ROWTYPE;
+  v_final_status TEXT;
+  v_backoff_sec  INTEGER;
 BEGIN
   IF NOT public._is_trusted_auth_worker_context() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
   IF p_queue_id IS NULL OR p_worker_claim_token IS NULL THEN
@@ -1387,6 +1395,7 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('applied', FALSE, 'stale', TRUE);
   END IF;
 
+  -- attempt_count was already incremented atomically when claimed (zero double-counting!)
   IF p_outcome = 'completed' THEN
     UPDATE public.study_material_storage_cleanup_queue
     SET status = 'completed',
@@ -1397,22 +1406,19 @@ BEGIN
     WHERE id = p_queue_id;
     v_final_status := 'completed';
   ELSIF p_outcome = 'retry_scheduled' THEN
-    v_next_attempts := v_row.attempt_count + 1;
-    IF v_next_attempts >= v_row.max_attempts THEN
+    IF v_row.attempt_count >= v_row.max_attempts THEN
       v_final_status := 'dead_letter';
       UPDATE public.study_material_storage_cleanup_queue
       SET status = 'dead_letter',
-          attempt_count = v_next_attempts,
           worker_claim_token = NULL,
           lease_expires_at = NULL,
           last_error = NULLIF(left(p_error_summary, 200), '')
       WHERE id = p_queue_id;
     ELSE
       v_final_status := 'pending';
-      v_backoff_sec := LEAST(3600, (30 * (2 ^ LEAST(v_next_attempts - 1, 7)))::integer);
+      v_backoff_sec := LEAST(3600, (30 * (2 ^ LEAST(GREATEST(v_row.attempt_count - 1, 0), 7)))::integer);
       UPDATE public.study_material_storage_cleanup_queue
       SET status = 'pending',
-          attempt_count = v_next_attempts,
           worker_claim_token = NULL,
           lease_expires_at = NULL,
           next_attempt_at = v_now + pg_catalog.make_interval(secs => v_backoff_sec),
@@ -1423,7 +1429,6 @@ BEGIN
     v_final_status := 'dead_letter';
     UPDATE public.study_material_storage_cleanup_queue
     SET status = 'dead_letter',
-        attempt_count = v_row.attempt_count + 1,
         worker_claim_token = NULL,
         lease_expires_at = NULL,
         last_error = NULLIF(left(p_error_summary, 200), '')

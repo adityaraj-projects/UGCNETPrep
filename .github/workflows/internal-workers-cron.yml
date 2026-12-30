@@ -1,0 +1,55 @@
+name: Internal Background Workers (Cron & Manual Dispatch)
+
+on:
+  schedule:
+    # Reclaim abandoned study-material Storage cleanups and process auth outbox retries every 15 minutes
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      worker:
+        description: 'Worker to invoke (all, storage-cleanup-worker, or auth-sync-worker)'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - storage-cleanup-worker
+          - auth-sync-worker
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netprep-internal-workers-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dispatch-workers:
+    name: Signed Internal Worker Dispatch
+    runs-on: ubuntu-latest
+    # Fail closed until Staging/Production owner explicitly provisions secrets and sets repository variable:
+    if: ${{ vars.NETPREP_WORKER_DISPATCH_ENABLED == 'true' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Dispatch storage-cleanup-worker (B3-F01)
+        if: ${{ github.event_name == 'schedule' || github.event.inputs.worker == 'all' || github.event.inputs.worker == 'storage-cleanup-worker' }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          ACTIVE_DISPATCH_KEY_VERSION: ${{ secrets.ACTIVE_DISPATCH_KEY_VERSION }}
+          NETPREP_INTERNAL_DISPATCH_HMAC_KEYS: ${{ secrets.NETPREP_INTERNAL_DISPATCH_HMAC_KEYS }}
+        run: node scripts/dispatch-internal-worker.mjs storage-cleanup-worker
+
+      - name: Dispatch auth-sync-worker (V1-SEC-03)
+        if: ${{ github.event_name == 'schedule' || github.event.inputs.worker == 'all' || github.event.inputs.worker == 'auth-sync-worker' }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          ACTIVE_DISPATCH_KEY_VERSION: ${{ secrets.ACTIVE_DISPATCH_KEY_VERSION }}
+          NETPREP_INTERNAL_DISPATCH_HMAC_KEYS: ${{ secrets.NETPREP_INTERNAL_DISPATCH_HMAC_KEYS }}
+        run: node scripts/dispatch-internal-worker.mjs auth-sync-worker

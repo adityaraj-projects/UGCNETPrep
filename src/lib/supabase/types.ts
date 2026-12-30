@@ -2132,12 +2132,6 @@ export interface Database {
         };
         Returns: Json;
       };
-      admin_complete_material_storage_cleanup: {
-        Args: {
-          p_cleanup_queue_id: string;
-        };
-        Returns: boolean;
-      };
       admin_suspend_account: {
         Args: {
           p_target_user_id: string;

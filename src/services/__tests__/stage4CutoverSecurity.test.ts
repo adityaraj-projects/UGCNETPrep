@@ -400,9 +400,11 @@ describe('Stage 4 Frontend Cutover Security Contracts', () => {
     const secondKey = secondArgs?.p_idempotency_key;
     expect(firstKey).toBeTruthy();
     expect(secondKey).toBe(firstKey);
-    expect(mockRpc).toHaveBeenCalledWith('admin_complete_material_storage_cleanup', {
-      p_cleanup_queue_id: 'queue-1',
-    });
+    // B3-F01-C: browser clients must never invoke queue-completion bypass RPCs directly
+    expect(mockRpc).not.toHaveBeenCalledWith(
+      'admin_complete_material_storage_cleanup',
+      expect.anything(),
+    );
 
     // Explicit RPC storage_path: null must NOT fall back to stale caller storage_path
     mockRpc.mockResolvedValueOnce({

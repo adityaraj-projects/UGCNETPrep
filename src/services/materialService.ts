@@ -138,11 +138,10 @@ export async function deleteStudyMaterial(material: StudyMaterialRow): Promise<v
   if (error) throw new Error(error.message);
 
   const rpcObj = data && typeof data === 'object' && !Array.isArray(data)
-    ? (data as { storage_path?: string | null; cleanup_queue_id?: string | null })
+    ? (data as { storage_path?: string | null })
     : null;
   const hasStoragePathProp = Boolean(rpcObj && Object.prototype.hasOwnProperty.call(rpcObj, 'storage_path'));
   const deletedStoragePath = hasStoragePathProp ? rpcObj!.storage_path : material.storage_path;
-  const cleanupQueueId = rpcObj?.cleanup_queue_id ?? null;
 
   if (typeof deletedStoragePath === 'string' && deletedStoragePath.trim().length > 0) {
     const { error: storageErr } = await client.storage
@@ -150,17 +149,6 @@ export async function deleteStudyMaterial(material: StudyMaterialRow): Promise<v
       .remove([deletedStoragePath]);
     if (storageErr) {
       throw new Error(`Material DB record deleted, but storage cleanup failed: ${storageErr.message}`);
-    }
-    if (cleanupQueueId) {
-      const { error: completeErr } = await client.rpc('admin_complete_material_storage_cleanup', {
-        p_cleanup_queue_id: cleanupQueueId,
-      });
-      if (completeErr) {
-        console.warn(
-          'Material deleted and storage object removed, but cleanup queue status update failed:',
-          completeErr.message,
-        );
-      }
     }
   }
 
