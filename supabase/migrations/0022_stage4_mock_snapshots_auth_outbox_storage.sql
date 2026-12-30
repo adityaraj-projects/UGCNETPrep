@@ -1031,16 +1031,29 @@ DROP POLICY IF EXISTS "study_materials_published_read" ON public.study_materials
 CREATE POLICY "study_materials_published_read" ON public.study_materials FOR SELECT TO authenticated
   USING (public.is_admin() OR (public.is_account_active() AND status = 'published'::public.content_status AND visibility IN ('public', 'authenticated')));
 
--- Durable storage cleanup outbox for DB-first study material deletions (B3-F01 retry / reconciler)
+-- Durable storage cleanup outbox for DB-first study material deletions (B3-F01 retry / background worker)
 CREATE TABLE IF NOT EXISTS public.study_material_storage_cleanup_queue (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   material_id UUID NOT NULL,
   bucket_id TEXT NOT NULL DEFAULT 'study-materials',
   storage_path TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'completed')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'processing', 'completed', 'dead_letter')),
+  attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+  max_attempts INTEGER NOT NULL DEFAULT 10 CHECK (max_attempts >= 1),
+  worker_claim_token UUID NULL,
+  lease_expires_at TIMESTAMPTZ NULL,
+  next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
+  last_error TEXT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
-  completed_at TIMESTAMPTZ NULL
+  completed_at TIMESTAMPTZ NULL,
+  CONSTRAINT chk_cleanup_lease_pair CHECK (
+    (status = 'processing' AND worker_claim_token IS NOT NULL AND lease_expires_at IS NOT NULL)
+    OR (status <> 'processing' AND worker_claim_token IS NULL AND lease_expires_at IS NULL)
+  )
 );
+CREATE INDEX IF NOT EXISTS idx_material_cleanup_queue_due
+  ON public.study_material_storage_cleanup_queue (status, next_attempt_at, created_at)
+  WHERE status IN ('pending', 'processing');
 ALTER TABLE public.study_material_storage_cleanup_queue ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.study_material_storage_cleanup_queue FROM PUBLIC, anon, authenticated;
 
@@ -1263,7 +1276,11 @@ BEGIN
   IF p_cleanup_queue_id IS NULL THEN RAISE EXCEPTION 'p_cleanup_queue_id required' USING ERRCODE = 'NP400'; END IF;
 
   UPDATE public.study_material_storage_cleanup_queue
-  SET status = 'completed', completed_at = COALESCE(completed_at, pg_catalog.clock_timestamp())
+  SET status = 'completed',
+      worker_claim_token = NULL,
+      lease_expires_at = NULL,
+      last_error = NULL,
+      completed_at = COALESCE(completed_at, pg_catalog.clock_timestamp())
   WHERE id = p_cleanup_queue_id;
 
   RETURN FOUND;
@@ -1272,6 +1289,153 @@ $$;
 REVOKE ALL ON FUNCTION public.admin_complete_material_storage_cleanup(UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_complete_material_storage_cleanup(UUID) TO authenticated;
 ALTER FUNCTION public.admin_complete_material_storage_cleanup(UUID) OWNER TO netprep_definer_owner;
+
+-- Trusted worker RPCs for abandoned B3-F01 storage cleanup jobs (PROP-WRK-01 Rev 4 Path A)
+DROP FUNCTION IF EXISTS public.system_claim_material_storage_cleanups(UUID, INTEGER, INTEGER) RESTRICT;
+CREATE OR REPLACE FUNCTION public.system_claim_material_storage_cleanups(
+  p_worker_claim_token UUID,
+  p_lease_seconds INTEGER DEFAULT 60,
+  p_batch_limit INTEGER DEFAULT 20
+)
+RETURNS TABLE (
+  queue_id UUID,
+  material_id UUID,
+  bucket_id TEXT,
+  storage_path TEXT,
+  attempt_count INTEGER,
+  max_attempts INTEGER
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  v_now       TIMESTAMPTZ;
+  v_lease_sec INTEGER := LEAST(GREATEST(COALESCE(p_lease_seconds, 60), 10), 300);
+  v_lim       INTEGER := LEAST(GREATEST(COALESCE(p_batch_limit, 20), 1), 50);
+BEGIN
+  IF NOT public._is_trusted_auth_worker_context() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  IF p_worker_claim_token IS NULL THEN RAISE EXCEPTION 'Worker claim token required' USING ERRCODE = 'NP400'; END IF;
+
+  v_now := pg_catalog.clock_timestamp();
+
+  RETURN QUERY
+  WITH due AS (
+    SELECT q.id
+    FROM public.study_material_storage_cleanup_queue q
+    WHERE (q.status = 'pending' AND q.next_attempt_at <= v_now)
+       OR (q.status = 'processing' AND q.lease_expires_at < v_now)
+    ORDER BY q.created_at ASC, q.id ASC
+    FOR UPDATE OF q SKIP LOCKED
+    LIMIT v_lim
+  ),
+  upd AS (
+    UPDATE public.study_material_storage_cleanup_queue q
+    SET status = 'processing',
+        worker_claim_token = p_worker_claim_token,
+        lease_expires_at = pg_catalog.clock_timestamp() + pg_catalog.make_interval(secs => v_lease_sec)
+    FROM due
+    WHERE q.id = due.id
+    RETURNING q.id, q.material_id, q.bucket_id, q.storage_path, q.attempt_count, q.max_attempts
+  )
+  SELECT upd.id, upd.material_id, upd.bucket_id, upd.storage_path, upd.attempt_count, upd.max_attempts FROM upd;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.system_claim_material_storage_cleanups(UUID, INTEGER, INTEGER) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.system_claim_material_storage_cleanups(UUID, INTEGER, INTEGER) TO service_role;
+ALTER FUNCTION public.system_claim_material_storage_cleanups(UUID, INTEGER, INTEGER) OWNER TO netprep_definer_owner;
+
+DROP FUNCTION IF EXISTS public.system_confirm_material_storage_cleanup(UUID, UUID, TEXT, TEXT) RESTRICT;
+CREATE OR REPLACE FUNCTION public.system_confirm_material_storage_cleanup(
+  p_queue_id UUID,
+  p_worker_claim_token UUID,
+  p_outcome TEXT,
+  p_error_summary TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  v_now           TIMESTAMPTZ;
+  v_row           public.study_material_storage_cleanup_queue%ROWTYPE;
+  v_next_attempts INTEGER;
+  v_final_status  TEXT;
+  v_backoff_sec   INTEGER;
+BEGIN
+  IF NOT public._is_trusted_auth_worker_context() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  IF p_queue_id IS NULL OR p_worker_claim_token IS NULL THEN
+    RAISE EXCEPTION 'p_queue_id and p_worker_claim_token required' USING ERRCODE = 'NP400';
+  END IF;
+  IF p_outcome NOT IN ('completed', 'retry_scheduled', 'dead_lettered') THEN
+    RAISE EXCEPTION 'Invalid cleanup outcome' USING ERRCODE = 'NP400';
+  END IF;
+
+  SELECT * INTO v_row FROM public.study_material_storage_cleanup_queue WHERE id = p_queue_id FOR UPDATE;
+  v_now := pg_catalog.clock_timestamp(); -- Refresh strictly AFTER row lock
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('applied', FALSE, 'not_found', TRUE);
+  END IF;
+  IF v_row.status = 'completed' THEN
+    RETURN pg_catalog.jsonb_build_object('applied', FALSE, 'already_completed', TRUE);
+  END IF;
+  IF v_row.status IS DISTINCT FROM 'processing'
+     OR v_row.worker_claim_token IS DISTINCT FROM p_worker_claim_token
+     OR v_row.lease_expires_at IS NULL
+     OR v_row.lease_expires_at < v_now THEN
+    RETURN pg_catalog.jsonb_build_object('applied', FALSE, 'stale', TRUE);
+  END IF;
+
+  IF p_outcome = 'completed' THEN
+    UPDATE public.study_material_storage_cleanup_queue
+    SET status = 'completed',
+        worker_claim_token = NULL,
+        lease_expires_at = NULL,
+        last_error = NULL,
+        completed_at = COALESCE(completed_at, v_now)
+    WHERE id = p_queue_id;
+    v_final_status := 'completed';
+  ELSIF p_outcome = 'retry_scheduled' THEN
+    v_next_attempts := v_row.attempt_count + 1;
+    IF v_next_attempts >= v_row.max_attempts THEN
+      v_final_status := 'dead_letter';
+      UPDATE public.study_material_storage_cleanup_queue
+      SET status = 'dead_letter',
+          attempt_count = v_next_attempts,
+          worker_claim_token = NULL,
+          lease_expires_at = NULL,
+          last_error = NULLIF(left(p_error_summary, 200), '')
+      WHERE id = p_queue_id;
+    ELSE
+      v_final_status := 'pending';
+      v_backoff_sec := LEAST(3600, (30 * (2 ^ LEAST(v_next_attempts - 1, 7)))::integer);
+      UPDATE public.study_material_storage_cleanup_queue
+      SET status = 'pending',
+          attempt_count = v_next_attempts,
+          worker_claim_token = NULL,
+          lease_expires_at = NULL,
+          next_attempt_at = v_now + pg_catalog.make_interval(secs => v_backoff_sec),
+          last_error = NULLIF(left(p_error_summary, 200), '')
+      WHERE id = p_queue_id;
+    END IF;
+  ELSE
+    v_final_status := 'dead_letter';
+    UPDATE public.study_material_storage_cleanup_queue
+    SET status = 'dead_letter',
+        attempt_count = v_row.attempt_count + 1,
+        worker_claim_token = NULL,
+        lease_expires_at = NULL,
+        last_error = NULLIF(left(p_error_summary, 200), '')
+    WHERE id = p_queue_id;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object('applied', TRUE, 'final_status', v_final_status);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.system_confirm_material_storage_cleanup(UUID, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.system_confirm_material_storage_cleanup(UUID, UUID, TEXT, TEXT) TO service_role;
+ALTER FUNCTION public.system_confirm_material_storage_cleanup(UUID, UUID, TEXT, TEXT) OWNER TO netprep_definer_owner;
 
 -- Conditional Candidate B ownership (PROP-OWN-01) for Step 4 functions & triggers
 ALTER FUNCTION public.guard_submitted_test_attempt_immutability() OWNER TO netprep_definer_owner;
