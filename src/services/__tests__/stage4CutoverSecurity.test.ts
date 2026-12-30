@@ -234,6 +234,21 @@ describe('Stage 4 Frontend Cutover Security Contracts', () => {
         p_mock_id: 'mock-1',
         p_answer_release_policy: 'manual_release',
         p_answers_released_at: '2026-12-30T10:00:00Z',
+        p_clear_released_at: false,
+        p_idempotency_key: expect.any(String),
+      }),
+    );
+
+    await updateMockTestMetadataStatus('mock-1', {
+      answers_released_at: null,
+    });
+    expect(mockRpc).toHaveBeenCalledWith(
+      'admin_release_mock_answers',
+      expect.objectContaining({
+        p_mock_id: 'mock-1',
+        p_answer_release_policy: null,
+        p_answers_released_at: null,
+        p_clear_released_at: true,
         p_idempotency_key: expect.any(String),
       }),
     );
@@ -332,5 +347,68 @@ describe('Stage 4 Frontend Cutover Security Contracts', () => {
       }),
     );
     expect(mockRemove).toHaveBeenCalledWith(['papers/paper-1/notes.pdf']);
+
+    // Retry reuses original p_idempotency_key after storage failure and marks cleanup queue complete on success
+    mockRpc.mockClear();
+    mockRpc.mockResolvedValue({
+      data: {
+        deleted: true,
+        id: 'mat-retry',
+        storage_path: 'papers/paper-1/retry.pdf',
+        cleanup_queue_id: 'queue-1',
+      },
+      error: null,
+    });
+    const mockRetryRemove = vi
+      .fn()
+      .mockResolvedValueOnce({ error: { message: 'Temporary storage 503' } })
+      .mockResolvedValueOnce({ error: null });
+    mockStorageFrom.mockReturnValue({ remove: mockRetryRemove });
+
+    const retryRow = {
+      id: 'mat-retry',
+      paper_id: 'paper-1',
+      category_id: null,
+      unit_id: null,
+      topic_id: null,
+      exam_cycle_id: null,
+      subject_id: null,
+      subtopic_id: null,
+      title: 'Retry PDF',
+      description: null,
+      material_type: 'pdf_notes' as const,
+      file_type: 'pdf',
+      file_size_bytes: 120,
+      language: 'English',
+      total_pages: null,
+      storage_path: 'papers/paper-1/retry.pdf',
+      external_url: null,
+      is_downloadable: true,
+      visibility: 'authenticated' as const,
+      status: 'draft' as const,
+      created_by: null,
+      created_at: '2026-12-30T00:00:00Z',
+      updated_at: '2026-12-30T00:00:00Z',
+    };
+
+    await expect(deleteStudyMaterial(retryRow)).rejects.toThrow(/Temporary storage 503/);
+    const firstKey = (mockRpc.mock.calls[0]?.[1] as { p_idempotency_key: string }).p_idempotency_key;
+
+    await expect(deleteStudyMaterial(retryRow)).resolves.toBeUndefined();
+    const secondKey = (mockRpc.mock.calls[1]?.[1] as { p_idempotency_key: string }).p_idempotency_key;
+    expect(secondKey).toBe(firstKey);
+    expect(mockRpc).toHaveBeenCalledWith('admin_complete_material_storage_cleanup', {
+      p_cleanup_queue_id: 'queue-1',
+    });
+
+    // Explicit RPC storage_path: null must NOT fall back to stale caller storage_path
+    mockRpc.mockResolvedValueOnce({
+      data: { deleted: true, id: 'mat-null', storage_path: null, cleanup_queue_id: null },
+      error: null,
+    });
+    const mockNullRemove = vi.fn();
+    mockStorageFrom.mockReturnValue({ remove: mockNullRemove });
+    await deleteStudyMaterial({ ...retryRow, id: 'mat-null', storage_path: 'stale/caller/path.pdf' });
+    expect(mockNullRemove).not.toHaveBeenCalled();
   });
 });

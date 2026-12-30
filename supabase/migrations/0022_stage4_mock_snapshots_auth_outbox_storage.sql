@@ -1014,11 +1014,35 @@ CREATE POLICY "study_materials_storage_admin_all" ON storage.objects FOR ALL TO 
 
 REVOKE ALL ON TABLE public.study_materials FROM PUBLIC, anon;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.study_materials FROM authenticated;
+DO $$
+DECLARE r RECORD;
+BEGIN
+  FOR r IN
+    SELECT a.attname FROM pg_catalog.pg_attribute a
+    WHERE a.attrelid = 'public.study_materials'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+  LOOP
+    EXECUTE pg_catalog.format('REVOKE ALL (%I) ON TABLE public.study_materials FROM PUBLIC, anon, authenticated', r.attname);
+  END LOOP;
+END;
+$$;
 GRANT SELECT ON TABLE public.study_materials TO authenticated;
 DROP POLICY IF EXISTS "study_materials_admin_write" ON public.study_materials;
 DROP POLICY IF EXISTS "study_materials_published_read" ON public.study_materials;
 CREATE POLICY "study_materials_published_read" ON public.study_materials FOR SELECT TO authenticated
   USING (public.is_admin() OR (public.is_account_active() AND status = 'published'::public.content_status AND visibility IN ('public', 'authenticated')));
+
+-- Durable storage cleanup outbox for DB-first study material deletions (B3-F01 retry / reconciler)
+CREATE TABLE IF NOT EXISTS public.study_material_storage_cleanup_queue (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  material_id UUID NOT NULL,
+  bucket_id TEXT NOT NULL DEFAULT 'study-materials',
+  storage_path TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'completed')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
+  completed_at TIMESTAMPTZ NULL
+);
+ALTER TABLE public.study_material_storage_cleanup_queue ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.study_material_storage_cleanup_queue FROM PUBLIC, anon, authenticated;
 
 DROP FUNCTION IF EXISTS public.admin_save_study_material(UUID, JSONB, UUID) RESTRICT;
 CREATE OR REPLACE FUNCTION public.admin_save_study_material(
@@ -1172,6 +1196,7 @@ DECLARE
   v_existing_hash TEXT;
   v_existing_resp JSONB;
   v_mat           public.study_materials%ROWTYPE;
+  v_cleanup_id    UUID := NULL;
   v_resp          JSONB;
 BEGIN
   IF v_actor_id IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
@@ -1196,13 +1221,24 @@ BEGIN
 
   DELETE FROM public.study_materials WHERE id = p_material_id;
 
+  IF NULLIF(btrim(COALESCE(v_mat.storage_path, '')), '') IS NOT NULL THEN
+    INSERT INTO public.study_material_storage_cleanup_queue (material_id, bucket_id, storage_path, status)
+    VALUES (p_material_id, 'study-materials', v_mat.storage_path, 'pending')
+    RETURNING id INTO v_cleanup_id;
+  END IF;
+
   INSERT INTO public.admin_activity_logs (actor_id, action, entity_type, entity_id, details)
   VALUES (
     v_actor_id, 'archive_record', 'study_materials', p_material_id,
     pg_catalog.jsonb_build_object('old_status', v_mat.status::text, 'paper_id', v_mat.paper_id::text)
   );
 
-  v_resp := pg_catalog.jsonb_build_object('deleted', TRUE, 'id', p_material_id, 'storage_path', v_mat.storage_path);
+  v_resp := pg_catalog.jsonb_build_object(
+    'deleted', TRUE,
+    'id', p_material_id,
+    'storage_path', v_mat.storage_path,
+    'cleanup_queue_id', v_cleanup_id
+  );
   UPDATE public.admin_rpc_idempotency SET state = 'completed', response_jsonb = v_resp
   WHERE actor_id = v_actor_id AND operation_name = v_op_name AND batch_id = v_batch_id;
 
@@ -1212,6 +1248,30 @@ $$;
 REVOKE ALL ON FUNCTION public.admin_delete_study_material(UUID, UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_delete_study_material(UUID, UUID) TO authenticated;
 ALTER FUNCTION public.admin_delete_study_material(UUID, UUID) OWNER TO netprep_definer_owner;
+
+DROP FUNCTION IF EXISTS public.admin_complete_material_storage_cleanup(UUID) RESTRICT;
+CREATE OR REPLACE FUNCTION public.admin_complete_material_storage_cleanup(
+  p_cleanup_queue_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.is_admin() THEN RAISE EXCEPTION 'Forbidden' USING ERRCODE = '42501'; END IF;
+  IF p_cleanup_queue_id IS NULL THEN RAISE EXCEPTION 'p_cleanup_queue_id required' USING ERRCODE = 'NP400'; END IF;
+
+  UPDATE public.study_material_storage_cleanup_queue
+  SET status = 'completed', completed_at = COALESCE(completed_at, pg_catalog.clock_timestamp())
+  WHERE id = p_cleanup_queue_id;
+
+  RETURN FOUND;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.admin_complete_material_storage_cleanup(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_complete_material_storage_cleanup(UUID) TO authenticated;
+ALTER FUNCTION public.admin_complete_material_storage_cleanup(UUID) OWNER TO netprep_definer_owner;
 
 -- Conditional Candidate B ownership (PROP-OWN-01) for Step 4 functions & triggers
 ALTER FUNCTION public.guard_submitted_test_attempt_immutability() OWNER TO netprep_definer_owner;
@@ -1796,10 +1856,12 @@ ALTER FUNCTION public.admin_archive_mock(UUID, UUID) OWNER TO netprep_definer_ow
 
 -- Hardened mock answer-release policy/timestamp RPC (B3-F03 — replaces direct client mock_tests UPDATE)
 DROP FUNCTION IF EXISTS public.admin_release_mock_answers(UUID, TEXT, TIMESTAMPTZ, UUID) RESTRICT;
+DROP FUNCTION IF EXISTS public.admin_release_mock_answers(UUID, TEXT, TIMESTAMPTZ, BOOLEAN, UUID) RESTRICT;
 CREATE OR REPLACE FUNCTION public.admin_release_mock_answers(
   p_mock_id UUID,
   p_answer_release_policy TEXT DEFAULT NULL,
   p_answers_released_at TIMESTAMPTZ DEFAULT NULL,
+  p_clear_released_at BOOLEAN DEFAULT FALSE,
   p_idempotency_key UUID DEFAULT NULL
 )
 RETURNS public.mock_tests
@@ -1811,6 +1873,7 @@ DECLARE
   v_actor_id      UUID := auth.uid();
   v_op_name       TEXT := 'admin_release_mock_answers';
   v_batch_id      UUID := p_idempotency_key;
+  v_clear_flag    BOOLEAN := COALESCE(p_clear_released_at, FALSE);
   v_payload_hash  TEXT;
   v_claim_state   TEXT;
   v_existing_hash TEXT;
@@ -1824,13 +1887,16 @@ BEGIN
      AND p_answer_release_policy NOT IN ('on_submit', 'after_window', 'manual_release') THEN
     RAISE EXCEPTION 'Invalid answer_release_policy' USING ERRCODE = 'NP400';
   END IF;
-  IF p_answer_release_policy IS NULL AND p_answers_released_at IS NULL THEN
+  IF v_clear_flag AND p_answers_released_at IS NOT NULL THEN
+    RAISE EXCEPTION 'Cannot both clear and set answers_released_at' USING ERRCODE = 'NP400';
+  END IF;
+  IF p_answer_release_policy IS NULL AND p_answers_released_at IS NULL AND NOT v_clear_flag THEN
     RAISE EXCEPTION 'At least one answer release field is required' USING ERRCODE = 'NP400';
   END IF;
 
   v_payload_hash := pg_catalog.encode(
     pg_catalog.sha256(pg_catalog.convert_to(
-      p_mock_id::text || '|' || COALESCE(p_answer_release_policy, '') || '|' || COALESCE(p_answers_released_at::text, ''),
+      p_mock_id::text || '|' || COALESCE(p_answer_release_policy, '') || '|' || COALESCE(p_answers_released_at::text, '') || '|' || v_clear_flag::text,
       'UTF8'
     )),
     'hex'
@@ -1851,7 +1917,10 @@ BEGIN
 
   UPDATE public.mock_tests
   SET answer_release_policy = COALESCE(p_answer_release_policy, answer_release_policy),
-      answers_released_at = COALESCE(p_answers_released_at, answers_released_at)
+      answers_released_at = CASE
+        WHEN v_clear_flag THEN NULL
+        ELSE COALESCE(p_answers_released_at, answers_released_at)
+      END
   WHERE id = p_mock_id
   RETURNING * INTO v_mock;
 
@@ -1863,9 +1932,9 @@ BEGIN
   RETURN v_mock;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.admin_release_mock_answers(UUID, TEXT, TIMESTAMPTZ, UUID) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.admin_release_mock_answers(UUID, TEXT, TIMESTAMPTZ, UUID) TO authenticated;
-ALTER FUNCTION public.admin_release_mock_answers(UUID, TEXT, TIMESTAMPTZ, UUID) OWNER TO netprep_definer_owner;
+REVOKE ALL ON FUNCTION public.admin_release_mock_answers(UUID, TEXT, TIMESTAMPTZ, BOOLEAN, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_release_mock_answers(UUID, TEXT, TIMESTAMPTZ, BOOLEAN, UUID) TO authenticated;
+ALTER FUNCTION public.admin_release_mock_answers(UUID, TEXT, TIMESTAMPTZ, BOOLEAN, UUID) OWNER TO netprep_definer_owner;
 
 DROP FUNCTION IF EXISTS public.clone_mock_test(UUID, TEXT) RESTRICT;
 CREATE OR REPLACE FUNCTION public.clone_mock_test(

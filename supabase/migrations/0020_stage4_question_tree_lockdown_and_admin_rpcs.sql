@@ -84,6 +84,17 @@ DROP POLICY IF EXISTS "question_banks_admin_write" ON public.question_banks;
 
 REVOKE ALL ON TABLE public.question_banks FROM PUBLIC, anon;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.question_banks FROM authenticated;
+DO $$
+DECLARE r RECORD;
+BEGIN
+  FOR r IN
+    SELECT a.attname FROM pg_catalog.pg_attribute a
+    WHERE a.attrelid = 'public.question_banks'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+  LOOP
+    EXECUTE pg_catalog.format('REVOKE ALL (%I) ON TABLE public.question_banks FROM PUBLIC, anon, authenticated', r.attname);
+  END LOOP;
+END;
+$$;
 GRANT SELECT ON TABLE public.question_banks TO authenticated;
 
 DROP POLICY IF EXISTS "question_banks_published_read" ON public.question_banks;

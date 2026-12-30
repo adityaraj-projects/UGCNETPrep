@@ -8,6 +8,49 @@ function generateIdempotencyUuid(): string {
     : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+// Track pending DB-deleted materials awaiting storage cleanup so retries reuse the original idempotency key
+const PENDING_DELETE_STORAGE_PREFIX = 'netprep:pending_material_delete:';
+const pendingDeleteIdempotencyKeys = new Map<string, string>();
+
+function getOrCreatePendingDeleteKey(materialId: string): string {
+  const existingMem = pendingDeleteIdempotencyKeys.get(materialId);
+  if (existingMem) return existingMem;
+
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    try {
+      const stored = window.sessionStorage.getItem(`${PENDING_DELETE_STORAGE_PREFIX}${materialId}`);
+      if (stored) {
+        pendingDeleteIdempotencyKeys.set(materialId, stored);
+        return stored;
+      }
+    } catch {
+      // Ignore storage quota/access errors
+    }
+  }
+
+  const fresh = generateIdempotencyUuid();
+  pendingDeleteIdempotencyKeys.set(materialId, fresh);
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    try {
+      window.sessionStorage.setItem(`${PENDING_DELETE_STORAGE_PREFIX}${materialId}`, fresh);
+    } catch {
+      // Ignore storage quota/access errors
+    }
+  }
+  return fresh;
+}
+
+function clearPendingDeleteKey(materialId: string): void {
+  pendingDeleteIdempotencyKeys.delete(materialId);
+  if (typeof window !== 'undefined' && window.sessionStorage) {
+    try {
+      window.sessionStorage.removeItem(`${PENDING_DELETE_STORAGE_PREFIX}${materialId}`);
+    } catch {
+      // Ignore storage quota/access errors
+    }
+  }
+}
+
 export type MaterialCategoryRow = Database['public']['Tables']['material_categories']['Row'];
 export type MaterialCategoryInsert = Database['public']['Tables']['material_categories']['Insert'];
 export type StudyMaterialRow = Database['public']['Tables']['study_materials']['Row'];
@@ -84,26 +127,38 @@ export async function updateStudyMaterial(
 
 export async function deleteStudyMaterial(material: StudyMaterialRow): Promise<void> {
   const client = requireSupabase();
-  // Delete DB row FIRST via hardened RPC so Storage cleanup failure never orphans a broken DB row (B3-F01)
+  // Reuse the same idempotency key across retries until storage cleanup finishes (B3-F01)
+  const idempotencyKey = getOrCreatePendingDeleteKey(material.id);
+
+  // Delete DB row FIRST via hardened RPC so Storage cleanup failure never orphans a broken DB row
   const { data, error } = await client.rpc('admin_delete_study_material', {
     p_material_id: material.id,
-    p_idempotency_key: generateIdempotencyUuid(),
+    p_idempotency_key: idempotencyKey,
   });
   if (error) throw new Error(error.message);
 
-  const deletedStoragePath =
-    (data && typeof data === 'object' && !Array.isArray(data)
-      ? (data as { storage_path?: string | null }).storage_path
-      : undefined) ?? material.storage_path;
+  const rpcObj = data && typeof data === 'object' && !Array.isArray(data)
+    ? (data as { storage_path?: string | null; cleanup_queue_id?: string | null })
+    : null;
+  const hasStoragePathProp = Boolean(rpcObj && Object.prototype.hasOwnProperty.call(rpcObj, 'storage_path'));
+  const deletedStoragePath = hasStoragePathProp ? rpcObj!.storage_path : material.storage_path;
+  const cleanupQueueId = rpcObj?.cleanup_queue_id ?? null;
 
-  if (deletedStoragePath) {
+  if (typeof deletedStoragePath === 'string' && deletedStoragePath.trim().length > 0) {
     const { error: storageErr } = await client.storage
       .from(STUDY_MATERIALS_BUCKET)
       .remove([deletedStoragePath]);
     if (storageErr) {
       throw new Error(`Material DB record deleted, but storage cleanup failed: ${storageErr.message}`);
     }
+    if (cleanupQueueId) {
+      await client.rpc('admin_complete_material_storage_cleanup', {
+        p_cleanup_queue_id: cleanupQueueId,
+      });
+    }
   }
+
+  clearPendingDeleteKey(material.id);
 }
 
 export async function uploadMaterialFileToStorage(

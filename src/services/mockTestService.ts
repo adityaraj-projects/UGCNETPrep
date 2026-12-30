@@ -160,6 +160,7 @@ export async function updateMockTestMetadataStatus(
       p_mock_id: mockTestId,
       p_answer_release_policy: updates.answer_release_policy ?? null,
       p_answers_released_at: updates.answers_released_at ?? null,
+      p_clear_released_at: updates.answers_released_at === null,
       p_idempotency_key: generateIdempotencyUuid(),
     });
     if (error) throw new Error(error.message);

@@ -2094,6 +2094,7 @@ export interface Database {
           p_mock_id: string;
           p_answer_release_policy?: AnswerReleasePolicyDb | null;
           p_answers_released_at?: string | null;
+          p_clear_released_at?: boolean;
           p_idempotency_key?: string | null;
         };
         Returns: Database['public']['Tables']['mock_tests']['Row'];
@@ -2130,6 +2131,12 @@ export interface Database {
           p_idempotency_key?: string | null;
         };
         Returns: Json;
+      };
+      admin_complete_material_storage_cleanup: {
+        Args: {
+          p_cleanup_queue_id: string;
+        };
+        Returns: boolean;
       };
       admin_suspend_account: {
         Args: {
